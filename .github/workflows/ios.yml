@@ -24,7 +24,9 @@ env:
 jobs:
   build:
     name: Build unsigned IPA
-    runs-on: macos-15
+    # macos-26（GA，macos-latest 当前也指向它）自带 Xcode 26.x / Swift 6.2；
+    # 旧的 macos-15 镜像默认仍是 Xcode 16.4，且近期容量紧张长期排队。
+    runs-on: macos-26
     timeout-minutes: 90
 
     steps:
@@ -32,7 +34,7 @@ jobs:
         uses: actions/checkout@v4
 
       # 插件（video_player_avfoundation 2.12 等）用到 iOS 26 SDK 的 Swift 6.2 接口，
-      # 镜像默认的 Xcode 16.4 编译不过，这里挑机器上最高的 Xcode 26。
+      # 这里仍显式挑机器上最高的 Xcode 26，避免镜像默认版本变化影响发布。
       - name: Select Xcode
         run: |
           set -euo pipefail
