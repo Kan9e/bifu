@@ -197,8 +197,10 @@ flutter test test\tablet_layout_test.dart --plain-name 手机模式不变量
 dart run tool/smoke.dart
 
 # 构建安装包
-flutter build apk --release --target-platform android-arm64
-flutter build apk --release --target-platform android-x64
+# 发版时 versionCode 需按 ABI 编码：arm64 = 2000 + build 号，x86_64 = 4000 + build 号
+# （例如 build 21 → arm64 2021 / x86_64 4021），否则会低于上一版被 Android 判为降级。
+flutter build apk --release --target-platform android-arm64 --build-number 2021
+flutter build apk --release --target-platform android-x64 --build-number 4021
 ```
 
 ### 构建约束

@@ -122,13 +122,13 @@ abstract final class Updater {
   /// 自动检查网络节流间隔：6 小时内优先复用本地缓存结果，避免频繁打 GitHub 接口。
   static const autoCheckInterval = Duration(hours: 6);
 
-  /// 界面上显示的版本号，跟 `pubspec.yaml` 的 `version: 2.0.0+20` 对齐。
-  static const displayVersion = '2.0.0';
+  /// 界面上显示的版本号，跟 `pubspec.yaml` 的 `version: 2.1.0+21` 对齐。
+  static const displayVersion = '2.1.0';
 
   /// 跟 pubspec 的 `+N` 对齐。
-  static const buildNumber = '20';
+  static const buildNumber = '21';
 
-  /// `2.0.0（build 20）`
+  /// `2.1.0（build 21）`
   static const versionLabel = '$displayVersion（build $buildNumber）';
 
   /// 应用内下载的 APK 落在 `<cache>/updates/`，与 `res/xml/bifu_file_paths.xml`

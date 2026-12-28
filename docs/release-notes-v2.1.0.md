@@ -31,8 +31,8 @@
 
 ---
 
-**安装**：真机下载 `bifu-2.1.0-arm64.apk`；雷电等 PC 模拟器下载 `bifu-2.1.0-x86_64.apk`。安装包使用标准 debug keystore 签名，覆盖安装无需卸载；更换签名需先卸载旧包。iOS 未签名 IPA 由 GitHub Actions 自动追加，需自签安装（AltStore / Sideloadly / TrollStore 等）。
+**安装**：真机下载 `bifu-2.1.0-arm64.apk`；雷电等 PC 模拟器下载 `bifu-2.1.0-x86_64.apk`。安装包使用标准 debug keystore 签名，覆盖安装无需卸载；更换签名需先卸载旧包。Android `versionCode` 按 ABI 编码（arm64 = **2021**，x86_64 = **4021**），保证高于 2.0.0 的 2020 / 4020，不会被系统判为降级。iOS 未签名 IPA 由 GitHub Actions 自动追加，需自签安装（AltStore / Sideloadly / TrollStore 等）。
 
 **SHA-256**
-- `bifu-2.1.0-arm64.apk` — `fde92469a43847d93cb596b50bede24c7d8de458b0679c410eec6b0f307ea656`
-- `bifu-2.1.0-x86_64.apk` — `03120be5aad7cb22927b1303b54da912b74927a7a03bd01333c65816bf11ba3a`
+- `bifu-2.1.0-arm64.apk` — `af38d956fbd3ec67ccd3b377c54e28526e0f88cf50060cf8d5eb6d83308b2ef5`
+- `bifu-2.1.0-x86_64.apk` — `b951e4fd7928e0dd2167273f03001b86fbda54cbc02930c9064393874149fa54`
