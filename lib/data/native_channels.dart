@@ -172,6 +172,58 @@ abstract final class NativeChannels {
     }
   }
 
+  /// 一次分享多张图片（ACTION_SEND_MULTIPLE / UIActivityViewController）。
+  /// 图片以附件文件形式交给接收方，Obsidian 移动端会导入到 vault 附件目录。
+  static Future<bool> shareImages(
+    List<Uint8List> images, {
+    List<String>? names,
+    String? subject,
+  }) async {
+    if (images.isEmpty) return false;
+    try {
+      return await _shareChannel.invokeMethod<bool>('shareImages', {
+            'images': [
+              for (var i = 0; i < images.length; i++)
+                {
+                  'bytes': images[i],
+                  if (names != null && i < names.length) 'name': names[i],
+                },
+            ],
+            if (subject != null) 'subject': subject,
+          }) ??
+          false;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// 分享「文字 + 图片」：文字作为正文，图片作为附件一起交给系统分享面板。
+  /// 用户选择 Obsidian 时，文字与图片会一并进入同一个分享请求。
+  static Future<bool> shareContent(
+    String text, {
+    List<Uint8List> images = const [],
+    List<String>? names,
+    String? subject,
+  }) async {
+    if (text.trim().isEmpty && images.isEmpty) return false;
+    try {
+      return await _shareChannel.invokeMethod<bool>('shareContent', {
+            'text': text,
+            'images': [
+              for (var i = 0; i < images.length; i++)
+                {
+                  'bytes': images[i],
+                  if (names != null && i < names.length) 'name': names[i],
+                },
+            ],
+            if (subject != null) 'subject': subject,
+          }) ??
+          false;
+    } on Object {
+      return false;
+    }
+  }
+
   static Future<void> setKeepScreenOn(bool on) async {
     if (!bifuRuntimeIsAndroid) return;
     try {

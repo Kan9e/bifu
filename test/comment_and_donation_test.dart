@@ -76,6 +76,7 @@ class _StubCommentRepo extends ZhihuRepo {
     required int contentId,
     String orderBy = 'score',
     String? nextUrl,
+    String? segmentId,
   }) async => rootPage;
 
   @override
@@ -538,25 +539,25 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('字体与字号'), findsOneWidget);
+      expect(find.text('字体与排版'), findsOneWidget);
       expect(
         find.text('标题 100% · 正文 100% · 评论 100% · 楼中楼 100%'),
         findsOneWidget,
       );
 
-      // 滚动到底部找到「支持 / 捐赠」。
+      // 滚动到底部找到「系统与关于」组末行的「捐赠与支持」。
       await tester.scrollUntilVisible(
-        find.text('捐赠'),
+        find.text('捐赠与支持'),
         400,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('支持'), findsOneWidget);
-      expect(find.text('捐赠'), findsOneWidget);
-      expect(find.text('赞赏码 · 完全自愿的赠予，感谢支持'), findsOneWidget);
+      expect(find.text('系统与关于'), findsOneWidget);
+      expect(find.text('捐赠与支持'), findsOneWidget);
+      expect(find.text('赞赏码 · 自愿赠予，感谢支持'), findsOneWidget);
 
-      await tester.tap(find.text('捐赠'));
+      await tester.tap(find.text('捐赠与支持'));
       await tester.pumpAndSettle();
 
       expect(find.text('赞赏码'), findsOneWidget);

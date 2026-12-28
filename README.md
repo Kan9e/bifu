@@ -9,7 +9,7 @@
 基于 [Zhihu++](https://github.com/zly2006/zhihu-plus-plus) 协议，采用 FlClash [`prism_ui`](https://github.com/chen08209/prism_ui) 液态玻璃设计语言与 Flutter / Dart 重写。<br/>
 默认过滤广告与盐选付费内容，所有账号凭据仅保存在你自己的设备本地，无遥测、无中转。
 
-[🌐 项目主页](https://ashshay.github.io/bifu/) · [📦 下载最新版 v1.2.0](https://github.com/ashshay/bifu/releases/latest) · [⚖️ AGPL-3.0](LICENSE)
+[🌐 项目主页](https://ashshay.github.io/bifu/) · [📦 下载最新版 v2.1.0](https://github.com/ashshay/bifu/releases/latest) · [⚖️ AGPL-3.0](LICENSE)
 
 </div>
 
@@ -139,16 +139,16 @@ Bifu 不是简单放大字号或拉伸卡片，而是围绕窗口尺寸设计了
 
 ## 快速安装
 
-前往 [GitHub Releases](https://github.com/ashshay/bifu/releases/latest) 下载最新版安装包（当前版本 `v1.2.0`，build 19）：
+前往 [GitHub Releases](https://github.com/ashshay/bifu/releases/latest) 下载最新版安装包（当前版本 `v2.1.0`，build 21）：
 
-- **真机手机 / 平板（推荐）**：`bifu-1.2.0-arm64.apk`（约 22.2 MB，`arm64-v8a`，绝大多数近年的安卓手机与平板选此包）
-- **模拟器 / x86_64 设备**：`bifu-1.2.0-x86_64.apk`（约 23.7 MB）
+- **真机手机 / 平板（推荐）**：`bifu-2.1.0-arm64.apk`（约 22.8 MB，`arm64-v8a`，绝大多数近年的安卓手机与平板选此包）
+- **模拟器 / x86_64 设备**：`bifu-2.1.0-x86_64.apk`（约 24.4 MB）
 - **系统要求**：Android 7.0（API 24）及以上，包名 `com.bifu.app`，可与官方知乎客户端并存。
 - **签名说明**：Release 包当前使用标准 debug keystore 签名，便于本地自编译直接覆盖安装；若自行正式分发请更换自己的 keystore。
 
 ```powershell
 # 也可通过 adb 覆盖安装
-adb install -r bifu-1.2.0-arm64.apk
+adb install -r bifu-2.1.0-arm64.apk
 ```
 
 ---

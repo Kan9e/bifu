@@ -345,6 +345,7 @@ class _MockAnswerRepo extends ZhihuRepo {
     required int contentId,
     String orderBy = 'score',
     String? nextUrl,
+    String? segmentId,
   }) async {
     return const ZhihuPageResult(items: [], isEnd: true, totals: 0);
   }

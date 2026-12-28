@@ -30,6 +30,7 @@ class CommentPage extends StatefulWidget {
     required this.contentId,
     this.totalCount = 0,
     this.anchorCommentId,
+    this.segment,
   });
 
   final ZhihuItemType contentType;
@@ -38,6 +39,9 @@ class CommentPage extends StatefulWidget {
 
   /// 从通知点击被回复消息进入时携带的锚点评论 ID（自动定位到主评论或直达楼中楼对应楼层）。
   final String? anchorCommentId;
+
+  /// 非空时本页是「划线评论」：拉取并发表该正文片段下的段评。
+  final ZhihuSegmentTarget? segment;
 
   @override
   State<CommentPage> createState() => _CommentPageState();
@@ -63,11 +67,13 @@ class _CommentPageState extends State<CommentPage> {
   bool _anchorResolved = false;
   String? _highlightedCommentId;
   ZhihuComment? _replyTarget;
+  late ZhihuSegmentTarget? _segment;
 
   @override
   void initState() {
     super.initState();
     _totals = widget.totalCount;
+    _segment = widget.segment;
     _orderBy = context.read<BifuSettings?>()?.commentSortDefault ?? 'score';
     _scrollCtrl.addListener(_onScroll);
     _refresh();
@@ -147,6 +153,20 @@ class _CommentPageState extends State<CommentPage> {
     });
     try {
       final repo = context.read<ZhihuRepo>();
+      // 新划的片段还没有 segmentId，服务端尚未创建它：此时没有段评可拉，
+      // 绝不能退化成拉取整篇内容的全部评论。用户输入的内容发送时才会创建划线。
+      if (_segment != null && !_segment!.hasSegmentId) {
+        if (mounted) {
+          setState(() {
+            _items.clear();
+            _nextUrl = null;
+            _isEnd = true;
+            _totals = 0;
+            _loading = false;
+          });
+        }
+        return;
+      }
       final anchorId = !_anchorResolved
           ? widget.anchorCommentId?.trim()
           : null;
@@ -157,6 +177,7 @@ class _CommentPageState extends State<CommentPage> {
         contentType: widget.contentType,
         contentId: widget.contentId,
         orderBy: _orderBy,
+        segmentId: _segment?.hasSegmentId == true ? _segment!.segmentId : null,
       );
       ({ZhihuComment target, ZhihuComment root})? resolvedAnchor;
       var anchorFailed = false;
@@ -231,6 +252,7 @@ class _CommentPageState extends State<CommentPage> {
 
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || _isEnd || _nextUrl == null) return;
+    if (_segment != null && !_segment!.hasSegmentId) return;
     setState(() => _loadingMore = true);
     try {
       final page = await context.read<ZhihuRepo>().fetchRootComments(
@@ -238,6 +260,7 @@ class _CommentPageState extends State<CommentPage> {
         contentId: widget.contentId,
         orderBy: _orderBy,
         nextUrl: _nextUrl,
+        segmentId: _segment?.hasSegmentId == true ? _segment!.segmentId : null,
       );
       if (!mounted) return;
       final seen = {for (final c in _items) c.id};
@@ -277,6 +300,49 @@ class _CommentPageState extends State<CommentPage> {
     }
   }
 
+  /// 给当前正文划线点赞 / 取消点赞（官方 `segment_reaction`）。
+  Future<void> _toggleSegmentLike() async {
+    final current = _segment;
+    if (current == null) return;
+    if (!current.hasSegmentId) {
+      showBifuToast(context, '发表评论后即可为这条划线点赞');
+      return;
+    }
+    if (!context.read<AccountStore>().isLoggedIn) {
+      showBifuToast(context, '请先登录后再点赞划线');
+      return;
+    }
+    final nextLike = !current.isLike;
+    setState(() {
+      _segment = current.copyWith(
+        isLike: nextLike,
+        likeCount: (current.likeCount + (nextLike ? 1 : -1)).clamp(0, 1 << 30),
+      );
+    });
+    try {
+      final updated = await context.read<ZhihuRepo>().toggleSegmentReaction(
+        contentType: widget.contentType,
+        contentId: widget.contentId,
+        target: current,
+        like: nextLike,
+      );
+      if (!mounted) return;
+      setState(() {
+        _segment = current.copyWith(
+          segmentId: updated.segmentId.isEmpty
+              ? current.segmentId
+              : updated.segmentId,
+          isLike: updated.isLike,
+          likeCount: updated.likeCount,
+        );
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _segment = current);
+      showBifuToast(context, cleanError(e), level: BannerLevel.error);
+    }
+  }
+
   Future<void> _sendComment() async {
     final text = _inputCtrl.text.trim();
     if (text.isEmpty || _sending) return;
@@ -291,6 +357,7 @@ class _CommentPageState extends State<CommentPage> {
         contentId: widget.contentId,
         content: text,
         replyCommentId: _replyTarget?.id,
+        segment: _segment,
       );
       if (!mounted) return;
       _inputCtrl.clear();
@@ -300,6 +367,10 @@ class _CommentPageState extends State<CommentPage> {
         _showEmojiPicker = false;
         _items.insert(0, created);
         _totals++;
+        final current = _segment;
+        if (current != null) {
+          _segment = current.copyWith(commentCount: current.commentCount + 1);
+        }
       });
       showBifuToast(context, '评论已发送');
     } on Object catch (e) {
@@ -385,13 +456,21 @@ class _CommentPageState extends State<CommentPage> {
       (a) => a.session.displayName,
     );
     final totalDisplay = _totals > 0 ? _totals : _items.length;
+    final segment = _segment;
+    final isSegment = segment != null;
     // 融合样式没有卡片边界，条目之间留大一点才不会糊成一片。
     final merged = context.select<BifuSettings, bool>(
       (s) => s.commentStyle == CommentStyle.merged,
     );
 
     return BifuPage(
-      title: totalDisplay > 0 ? '全部评论 (${formatCount(totalDisplay)})' : '全部评论',
+      title: isSegment
+          ? (totalDisplay > 0
+                ? '划线评论 (${formatCount(totalDisplay)})'
+                : '划线评论')
+          : (totalDisplay > 0
+                ? '全部评论 (${formatCount(totalDisplay)})'
+                : '全部评论'),
       hidden: _barHidden,
       resizeToAvoidBottomInset: true,
       body: Column(
@@ -423,10 +502,25 @@ class _CommentPageState extends State<CommentPage> {
                         controller: _scrollCtrl,
                         scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                         slivers: [
+                          if (segment != null)
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                14,
+                                pageTopInset(context) + 4,
+                                14,
+                                0,
+                              ),
+                              sliver: SliverToBoxAdapter(
+                                child: _SegmentQuoteCard(
+                                  segment: segment,
+                                  onLike: _toggleSegmentLike,
+                                ),
+                              ),
+                            ),
                           SliverPadding(
                             padding: EdgeInsets.fromLTRB(
                               14,
-                              pageTopInset(context) + 4,
+                              segment != null ? 10 : pageTopInset(context) + 4,
                               14,
                               10,
                             ),
@@ -477,11 +571,13 @@ class _CommentPageState extends State<CommentPage> {
                             ),
                           ),
                           if (_items.isEmpty)
-                            const SliverFillRemaining(
+                            SliverFillRemaining(
                               hasScrollBody: false,
                               child: BifuEmpty(
                                 title: '暂无评论',
-                                message: '来做第一个发表看法的人吧',
+                                message: isSegment
+                                    ? '来发表第一条划线评论吧'
+                                    : '来做第一个发表看法的人吧',
                                 icon: BifuGlyphs.comment,
                               ),
                             )
@@ -590,6 +686,8 @@ class _CommentPageState extends State<CommentPage> {
               focusNode: _inputFocus,
               hintText: _replyTarget != null
                   ? '回复 ${_replyTarget!.author.name}…'
+                  : isSegment
+                  ? '以「$accountName」发表划线评论…'
                   : '以「$accountName」发表评论…',
               replyTargetName: _replyTarget?.author.name,
               onClearReply: () => setState(() => _replyTarget = null),
@@ -1238,6 +1336,7 @@ class _CommentComposerBar extends StatelessWidget {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return BifuBlurBar(
+      isBottomBar: true,
       child: Container(
         padding: EdgeInsets.fromLTRB(12, 8, 10, bottomInset + 8),
         decoration: BoxDecoration(
@@ -1603,4 +1702,116 @@ Future<void> blockCommentAuthor(
     comment.author.name,
   );
   if (context.mounted) showBifuToast(context, '已屏蔽用户「${comment.author.name}」');
+}
+
+/// 划线评论页顶部引用的正文片段与划线点赞入口。
+class _SegmentQuoteCard extends StatelessWidget {
+  const _SegmentQuoteCard({required this.segment, required this.onLike});
+
+  final ZhihuSegmentTarget segment;
+  final VoidCallback onLike;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final caption = AppTextStyle.caption1
+        .of(context)
+        .copyWith(color: scheme.onSurfaceVariant);
+    return BifuCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              GlyphIcon(SettingsGlyphs.commentStyle, size: 16, color: scheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                '划线片段',
+                style: AppTextStyle.caption1
+                    .of(context, emphasized: true)
+                    .copyWith(color: scheme.primary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.08),
+              border: Border(
+                left: BorderSide(color: scheme.primary, width: 3),
+              ),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              segment.content,
+              maxLines: 6,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyle.body
+                  .of(context)
+                  .copyWith(color: scheme.onSurface, height: 1.5),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              BifuTapSurface(
+                pill: true,
+                fill: segment.isLike
+                    ? scheme.primary.withValues(alpha: 0.14)
+                    : scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                onPressed: onLike,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GlyphIcon(
+                        BifuGlyphs.thumbUp,
+                        size: 16,
+                        color: segment.isLike
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        segment.likeCount > 0
+                            ? '${segment.likeCount}'
+                            : '赞划线',
+                        style: AppTextStyle.caption1
+                            .of(context, emphasized: segment.isLike)
+                            .copyWith(
+                              color: segment.isLike
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              GlyphIcon(
+                BifuGlyphs.comment,
+                size: 15,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                segment.commentCount > 0
+                    ? '${segment.commentCount} 条评论'
+                    : '暂无评论',
+                style: caption,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

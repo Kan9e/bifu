@@ -261,9 +261,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // 2.0 欢迎页入口已收口到「关于 Bifu」。
+    await tester.scrollUntilVisible(
+      find.text('关于 Bifu'),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('关于 Bifu'));
+    await tester.pumpAndSettle();
+
     await tester.scrollUntilVisible(
       find.text('重温 2.0 欢迎页与使用指南'),
-      400,
+      300,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();

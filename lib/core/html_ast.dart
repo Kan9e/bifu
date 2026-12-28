@@ -531,25 +531,72 @@ String? _soleMathSpan(dom.Element parent) {
   final span = _soleElementChild(parent, 'span');
   if (span == null) return null;
   if (span.classes.contains('ztext-math')) {
-    final tex = span.attributes['data-tex'] ?? span.text;
-    return tex.trim().isEmpty ? null : tex.trim();
+    final tex = _extractMathSpanTex(span);
+    return tex == null || tex.isEmpty ? null : tex;
   }
   return null;
 }
 
-String? _extractMathTex(dom.Element img) {
-  if (img.attributes['eeimg'] == '1' ||
-      img.classes.contains('ztext-math') ||
-      (img.attributes['src'] ?? '').contains('www.zhihu.com/equation')) {
-    final alt = img.attributes['alt'] ?? img.attributes['data-formula'] ?? '';
-    if (alt.trim().isNotEmpty) return alt.trim();
-  }
+String? _extractMathSpanTex(dom.Element span) {
+  final dataTex = (span.attributes['data-tex'] ?? '').trim();
+  if (dataTex.isNotEmpty) return dataTex;
+  final text = span.text.trim();
+  if (text.isNotEmpty) return text;
+  final img = span.querySelector('img');
+  if (img != null) return _extractMathTex(img);
   return null;
+}
+
+bool _isEquationPath(Uri uri) {
+  final segments = uri.pathSegments;
+  return segments.isNotEmpty && segments.last.toLowerCase() == 'equation';
+}
+
+bool _isEquationUrl(String url) {
+  if (url.isEmpty) return false;
+  final normalized = url.startsWith('//') ? 'https:$url' : url;
+  final uri = Uri.tryParse(normalized);
+  return uri != null && _isEquationPath(uri);
+}
+
+String? _texFromEquationUrl(String url) {
+  if (url.isEmpty) return null;
+  final normalized = url.startsWith('//') ? 'https:$url' : url;
+  final uri = Uri.tryParse(normalized);
+  if (uri == null || !_isEquationPath(uri)) return null;
+  // Uri.queryParameters 会解码百分号转义并把 '+' 还原为空格，
+  // 知乎的 tex 参数正是按 query 规则编码的。
+  final tex = uri.queryParameters['tex']?.trim();
+  return (tex == null || tex.isEmpty) ? null : tex;
+}
+
+String? _extractMathTex(dom.Element img) {
+  final src = (img.attributes['src'] ?? '').trim();
+  final marked =
+      img.attributes['eeimg'] == '1' ||
+      img.classes.contains('ztext-math') ||
+      src.contains('www.zhihu.com/equation') ||
+      _isEquationUrl(src);
+  if (!marked) return null;
+  for (final key in const ['alt', 'data-formula']) {
+    final text = (img.attributes[key] ?? '').trim();
+    if (text.isNotEmpty) return text;
+  }
+  // 部分接口只给 src（//www.zhihu.com/equation?tex=...），没有 alt / data-formula。
+  final fromSrc = _texFromEquationUrl(src);
+  if (fromSrc != null) return fromSrc;
+  final original = (img.attributes['data-original'] ?? '').trim();
+  return _texFromEquationUrl(original);
 }
 
 ImageBlock? _extractImage(dom.Element img, {String caption = ''}) {
   if (img.classes.contains('avatar') || img.classes.contains('icon')) {
     return null;
+  }
+  // 公式图片（SVG）不是普通图片：任何一条候选地址是 equation 就整体跳过，
+  // 避免在公式提取失败的边界情况下落入 ImageBlock 并尝试解码 SVG。
+  for (final key in const ['src', 'data-original', 'data-actualsrc']) {
+    if (_isEquationUrl((img.attributes[key] ?? '').trim())) return null;
   }
   final original =
       img.attributes['data-original'] ??
@@ -665,8 +712,8 @@ void _collectInlines(
       continue;
     }
     if (tag == 'span' && node.classes.contains('ztext-math')) {
-      final tex = (node.attributes['data-tex'] ?? node.text).trim();
-      if (tex.isNotEmpty) out.add(MathInline(tex));
+      final tex = _extractMathSpanTex(node);
+      if (tex != null && tex.isNotEmpty) out.add(MathInline(tex));
       continue;
     }
     if (tag == 'a') {

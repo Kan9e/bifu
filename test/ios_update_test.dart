@@ -255,20 +255,42 @@ void main() {
       await tester.pumpAndSettle();
 
       // 强调色默认档不再写 Android 专属的「跟随壁纸（Monet）」。
-      expect(find.text('默认强调色（知乎蓝）'), findsOneWidget);
-      expect(find.text('跟随壁纸（Monet）'), findsNothing);
-
-      // 向下滚动检查通知与更新分区。
-      final list = find.byType(Scrollable).first;
+      await tester.tap(find.text('主题与外观'));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('GitHub 发布页'),
-        400,
-        scrollable: list,
+        find.text('主题强调色'),
+        200,
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
+      expect(find.text('默认强调色（知乎蓝）'), findsOneWidget);
+      expect(find.text('跟随壁纸（Monet）'), findsNothing);
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
 
+      // Android 专属通知行已收口到「通知与提醒」页，iOS 仍应隐藏。
+      await tester.scrollUntilVisible(
+        find.text('通知与提醒'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('通知与提醒'));
+      await tester.pumpAndSettle();
       expect(find.text('发一条测试通知'), findsNothing);
       expect(find.text('系统通知'), findsNothing);
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+
+      // 更新页：iOS 只跳发布页获取未签名 IPA。
+      await tester.scrollUntilVisible(
+        find.text('应用更新'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('应用更新'));
+      await tester.pumpAndSettle();
       expect(find.text('前往发布页获取未签名 IPA（需自签安装）'), findsOneWidget);
       expect(find.textContaining('应用内下载并安装'), findsNothing);
     } finally {

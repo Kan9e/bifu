@@ -475,6 +475,7 @@ class _WriteAnswerPageState extends State<WriteAnswerPage> {
                   : _buildEditor(context),
             ),
             BifuBlurBar(
+              isBottomBar: true,
               child: Container(
                 padding: EdgeInsets.fromLTRB(10, 6, 12, bottomInset + 6),
                 decoration: BoxDecoration(

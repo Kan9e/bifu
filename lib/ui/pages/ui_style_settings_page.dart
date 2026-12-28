@@ -4,12 +4,13 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/settings.dart';
+import '../../platform_support.dart';
 import '../routes.dart';
 import '../widgets/common.dart';
-import '../widgets/glyphs.dart';
 import 'onboarding_page.dart';
 
-/// MD Glass 界面风格预览与切换子页（由设置 → 外观与 MD Glass 组首进入）。
+/// 主题与外观：双风格预览与切换、深浅色 / 强调色 / 配色 / 纯黑 / 对比度、
+/// Prism 液态玻璃档位与顶栏玻璃开关、圆角与动效、M3 毛玻璃透明。
 class UiStyleSettingsPage extends StatefulWidget {
   const UiStyleSettingsPage({super.key});
 
@@ -39,11 +40,30 @@ class _UiStyleSettingsPageState extends State<UiStyleSettingsPage> {
     ColorStyle.fidelity => '忠实还原种子原色（知乎蓝等品牌色）',
   };
 
+  String _liquidGlassLabel(LiquidGlassLevel level) => switch (level) {
+    LiquidGlassLevel.off => '关闭',
+    LiquidGlassLevel.standard => '标准',
+    LiquidGlassLevel.ultra => '超高',
+  };
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<BifuSettings>();
     final scheme = context.colorScheme;
     final isM3 = settings.isM3;
+    final darkLabel = switch (settings.darkMode) {
+      1 => '浅色',
+      2 => '深色',
+      _ => '跟随系统',
+    };
+    String accentPresetLabel(AccentPreset preset) =>
+        preset.argb == 0 && bifuIsIOS ? '默认强调色（知乎蓝）' : preset.label;
+    final accentLabel = accentPresetLabel(
+      accentPresets.firstWhere(
+        (e) => e.argb == settings.accentColor,
+        orElse: () => const AccentPreset('自定义', 0),
+      ),
+    );
     final availableStyles = isM3
         ? ColorStyle.values
         : const [
@@ -54,7 +74,7 @@ class _UiStyleSettingsPageState extends State<UiStyleSettingsPage> {
           ];
 
     return BifuPage(
-      title: 'MD Glass 界面风格',
+      title: '主题与外观',
       leading: const BifuBackButton(),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
@@ -97,7 +117,7 @@ class _UiStyleSettingsPageState extends State<UiStyleSettingsPage> {
                         child: _StyleOptionTile(
                           selected: isM3,
                           title: 'M3 Expressive',
-                          subtitle: '2.0 新增 · 动态色阶',
+                          subtitle: '2.0 · 色调毛玻璃',
                           icon: Glyphs.sparkles,
                           onTap: () => settings.applyUiStyle(UiStyle.material3),
                         ),
@@ -119,7 +139,67 @@ class _UiStyleSettingsPageState extends State<UiStyleSettingsPage> {
           BifuSettingsGroup(
             children: [
               BifuListRow(
-                leading: const GlyphIcon(BifuGlyphs.palette, size: 20),
+                leading: const GlyphIcon(SettingsGlyphs.darkMode, size: 20),
+                title: const Text('深色模式'),
+                trailing: Text(darkLabel),
+                onPressed: () async {
+                  final picked = await showBifuChoices<int>(
+                    context,
+                    title: '深色模式',
+                    choices: [
+                      BifuChoice(
+                        value: 0,
+                        label: '跟随系统',
+                        selected: settings.darkMode == 0,
+                      ),
+                      BifuChoice(
+                        value: 1,
+                        label: '浅色',
+                        selected: settings.darkMode == 1,
+                      ),
+                      BifuChoice(
+                        value: 2,
+                        label: '深色',
+                        selected: settings.darkMode == 2,
+                      ),
+                    ],
+                  );
+                  if (picked != null) await settings.setDarkMode(picked);
+                },
+              ),
+              BifuListRow(
+                leading: const GlyphIcon(SettingsGlyphs.colorSwatch, size: 20),
+                title: const Text('主题强调色'),
+                trailing: Text(accentLabel),
+                onPressed: () async {
+                  final picked = await showBifuChoices<int>(
+                    context,
+                    title: '主题强调色',
+                    choices: [
+                      for (final p in accentPresets)
+                        BifuChoice(
+                          value: p.argb,
+                          label: accentPresetLabel(p),
+                          selected: settings.accentColor == p.argb,
+                        ),
+                    ],
+                  );
+                  if (picked != null) await settings.setAccentColor(picked);
+                },
+              ),
+              BifuListRow(
+                leading: const GlyphIcon(SettingsGlyphs.colorSwatch, size: 20),
+                title: const Text('自定义调色盘'),
+                subtitle: Text(
+                  settings.accentPalette.isEmpty
+                      ? '自己调任意强调色，收藏成常用色板'
+                      : '已收藏 ${settings.accentPalette.length} 色 · 点按即可换回',
+                ),
+                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                onPressed: () => openSettingsPalette(context),
+              ),
+              BifuListRow(
+                leading: const GlyphIcon(SettingsGlyphs.colorSwatch, size: 20),
                 title: Text(isM3 ? '配色风格（M3 独立存档）' : '配色风格（Prism 独立存档）'),
                 subtitle: Text(_colorStyleLabel(settings.activeColorStyle)),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
@@ -141,7 +221,7 @@ class _UiStyleSettingsPageState extends State<UiStyleSettingsPage> {
                 },
               ),
               ListRow(
-                leading: const GlyphIcon(BifuGlyphs.eye, size: 20),
+                leading: const GlyphIcon(SettingsGlyphs.darkMode, size: 20),
                 title: const Text('AMOLED 纯黑深色'),
                 subtitle: const Text('深色模式下启用纯黑背景与分层容器（双风格共享）'),
                 trailing: Switch(
@@ -150,7 +230,7 @@ class _UiStyleSettingsPageState extends State<UiStyleSettingsPage> {
                 ),
               ),
               BifuListRow(
-                leading: const GlyphIcon(Glyphs.tune, size: 20),
+                leading: const GlyphIcon(SettingsGlyphs.contrast, size: 20),
                 title: const Text('对比度档位'),
                 subtitle: Text('当前：${settings.contrastLevel.label}（双风格共享）'),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
@@ -175,41 +255,101 @@ class _UiStyleSettingsPageState extends State<UiStyleSettingsPage> {
                   if (picked != null) settings.applyContrastLevel(picked);
                 },
               ),
-              if (isM3)
-                const ListRow(
-                  leading: GlyphIcon(BifuGlyphs.eye, size: 20),
-                  title: Text('液态玻璃与底栏样式已保留'),
-                  subtitle: Text('M3 统一采用 76dp 贴底标准底栏（无液态折射开销），切回 Prism 后自动无损恢复'),
-                )
-              else
+              if (!isM3) ...[
                 BifuListRow(
-                  leading: const GlyphIcon(BifuGlyphs.eye, size: 20),
-                  title: const Text('底栏液态玻璃样式'),
+                  leading: const GlyphIcon(SettingsGlyphs.glass, size: 20),
+                  title: const Text('液态玻璃档位'),
                   subtitle: Text(
-                    dockGlassSummary(
-                      glassEnabled: settings.glassEnabled,
-                      style: settings.dockGlassStyle,
-                      frost: settings.dockFrostAmount,
-                      refraction: settings.dockRefractionAmount,
-                    ),
+                    '当前：${_liquidGlassLabel(settings.liquidGlass)}（顶栏与底栏共用）',
                   ),
                   trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
-                  onPressed: () => openDockGlassSettings(context),
+                  onPressed: () async {
+                    final picked = await showBifuChoices<LiquidGlassLevel>(
+                      context,
+                      title: '液态玻璃档位',
+                      choices: [
+                        for (final level in LiquidGlassLevel.values)
+                          BifuChoice(
+                            value: level,
+                            label: switch (level) {
+                              LiquidGlassLevel.off => '关闭',
+                              LiquidGlassLevel.standard => '标准（推荐）',
+                              LiquidGlassLevel.ultra => '超高',
+                            },
+                            subtitle: switch (level) {
+                              LiquidGlassLevel.off => '最低开销，适合低端设备',
+                              LiquidGlassLevel.standard => '兼顾液态玻璃质感与流畅帧率',
+                              LiquidGlassLevel.ultra => '完整实时折射与层次模糊细节',
+                            },
+                            selected: level == settings.liquidGlass,
+                          ),
+                      ],
+                    );
+                    if (picked != null) settings.applyLiquidGlass(picked);
+                  },
                 ),
+                ListRow(
+                  leading: const GlyphIcon(SettingsGlyphs.glass, size: 20),
+                  title: const Text('顶栏毛玻璃模糊'),
+                  subtitle: const Text('顶栏与玻璃面的实时模糊'),
+                  trailing: Switch(
+                    value: settings.blurEffects,
+                    onChanged: settings.setBlurEffects,
+                  ),
+                ),
+                ListRow(
+                  leading: const GlyphIcon(SettingsGlyphs.glass, size: 20),
+                  title: const Text('顶栏玻璃描边'),
+                  subtitle: const Text('暗色模式下顶栏下沿的一圈亮边；关掉更干净，底栏胶囊不受影响'),
+                  trailing: Switch(
+                    value: settings.topBarGlassEdge,
+                    onChanged: settings.applyTopBarGlassEdge,
+                  ),
+                ),
+              ],
             ],
           ),
-          const BifuSectionTitle('2.0 指南'),
+          const BifuSectionTitle('界面形状与动效'),
           BifuSettingsGroup(
             children: [
-              BifuListRow(
-                leading: const GlyphIcon(Glyphs.sparkles, size: 20),
-                title: const Text('重温 2.0 欢迎页与使用指南'),
-                subtitle: const Text('重新体验 MD Glass 双风格实时对比与效率小贴士'),
-                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
-                onPressed: () => openV2Onboarding(context),
+              ListRow(
+                leading: const GlyphIcon(SettingsGlyphs.corners, size: 20),
+                title: const Text('界面圆角'),
+                subtitle: Text(
+                  settings.cornerScale <= 0.005
+                      ? '直角'
+                      : '${(settings.cornerScale * 100).round()}%',
+                ),
+                trailing: SizedBox(
+                  width: 150,
+                  child: Slider(
+                    value: settings.cornerScale,
+                    min: AppCorners.minScale,
+                    max: AppCorners.maxScale,
+                    divisions: 30,
+                    label: '${(settings.cornerScale * 100).round()}%',
+                    onChanged: settings.applyCornerScale,
+                  ),
+                ),
+              ),
+              ListRow(
+                leading: const GlyphIcon(SettingsGlyphs.motion, size: 20),
+                title: const Text('减少界面动效'),
+                subtitle: const Text(
+                  '页面转场、底栏弹簧、刷新、横幅与液态玻璃过渡改为即时切换；'
+                  '系统「移除动画」开启时同样生效',
+                ),
+                trailing: Switch(
+                  value: settings.reduceMotion,
+                  onChanged: settings.applyReduceMotion,
+                ),
               ),
             ],
           ),
+          if (isM3) ...[
+            const BifuSectionTitle('M3 毛玻璃透明'),
+            BifuSettingsGroup(children: [_M3GlassControls(settings: settings)]),
+          ],
         ],
       ),
     );
@@ -233,15 +373,171 @@ class _LivePreviewSandbox extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final isM3 = context.isM3;
+    final settings = context.watch<BifuSettings>();
+    if (isM3) {
+      final barRadius = settings.m3DockLayout == M3DockLayout.floating
+          ? BorderRadius.circular(M3Corner.full)
+          : BorderRadius.zero;
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(context.corner(M3Corner.xl)),
+        child: Stack(
+          children: [
+            const Positioned.fill(child: M3GlassPreviewBackdrop()),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                M3GlassSurface(
+                  tier: M3GlassTier.chrome,
+                  baseAlpha: 0.74,
+                  baseSigma: 16.0,
+                  borderEdges: M3GlassBorderEdges.bottom,
+                  grouped: false,
+                  enableSheen: false,
+                  animate: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Material 3 Expressive 实时预览',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.footnote
+                                .of(context, emphasized: true)
+                                .copyWith(color: scheme.onSurface),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          settings.m3GlassMode == M3GlassMode.off
+                              ? '纯色实底'
+                              : '${(settings.m3GlassOpacity * 100).round()}% · 模糊 ${(settings.m3GlassBlur * 100).round()}%',
+                          style: AppTextStyle.caption1
+                              .of(context, emphasized: true)
+                              .copyWith(color: scheme.primary),
+                        ),
+                        const SizedBox(width: 8),
+                        Switch(
+                          value: previewSwitch,
+                          onChanged: onSwitchChanged,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const BifuSampleFeedCard(),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          FilterChip(
+                            label: '实时筛选',
+                            selected: previewChip,
+                            onSelected: onChipChanged,
+                          ),
+                          FilledButton(
+                            onPressed: () {},
+                            child: const Text('主按钮'),
+                          ),
+                          FilledTonalButton(
+                            onPressed: () {},
+                            child: const Text('次按钮'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: settings.m3DockLayout == M3DockLayout.floating
+                      ? const EdgeInsets.fromLTRB(16, 0, 16, 12)
+                      : EdgeInsets.zero,
+                  child: M3GlassSurface(
+                    tier: M3GlassTier.chrome,
+                    baseAlpha: settings.m3DockLayout == M3DockLayout.floating
+                        ? 0.72
+                        : 0.76,
+                    baseSigma: settings.m3DockLayout == M3DockLayout.floating
+                        ? 20.0
+                        : 18.0,
+                    borderRadius: barRadius,
+                    borderEdges: settings.m3DockLayout == M3DockLayout.floating
+                        ? M3GlassBorderEdges.all
+                        : M3GlassBorderEdges.top,
+                    grouped: false,
+                    enableSheen: settings.m3DockLayout == M3DockLayout.floating,
+                    animate: false,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          for (final (i, label) in const [
+                            '首页',
+                            '关注',
+                            '发现',
+                            '我的',
+                          ].indexed)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 4,
+                              ),
+                              decoration: ShapeDecoration(
+                                color: i == 0
+                                    ? scheme.secondaryContainer.withValues(
+                                        alpha: 0.90,
+                                      )
+                                    : const Color(0x00000000),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    M3Corner.full,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                label,
+                                style: AppTextStyle.caption2
+                                    .of(context, emphasized: i == 0)
+                                    .copyWith(
+                                      color: i == 0
+                                          ? scheme.onSecondaryContainer
+                                          : scheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: isM3
-            ? scheme.surfaceContainer
-            : SurfaceLevel.page.colorOf(scheme),
+        color: SurfaceLevel.page.colorOf(scheme),
         shape: styleShape(
           context,
-          isM3 ? M3Corner.xl : AppCorner.xl,
-          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.35)),
+          AppCorner.xl,
+          side: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.35),
+          ),
         ),
       ),
       child: Padding(
@@ -253,7 +549,7 @@ class _LivePreviewSandbox extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    isM3 ? 'Material 3 Expressive 实时预览' : 'Prism 液态玻璃 实时预览',
+                    'Prism 液态玻璃 实时预览',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyle.footnote
@@ -278,18 +574,130 @@ class _LivePreviewSandbox extends StatelessWidget {
                   selected: previewChip,
                   onSelected: onChipChanged,
                 ),
-                FilledButton(
-                  onPressed: () {},
-                  child: const Text('主按钮'),
-                ),
-                FilledTonalButton(
-                  onPressed: () {},
-                  child: const Text('次按钮'),
-                ),
+                FilledButton(onPressed: () {}, child: const Text('主按钮')),
+                FilledTonalButton(onPressed: () {}, child: const Text('次按钮')),
               ],
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _M3GlassControls extends StatelessWidget {
+  const _M3GlassControls({required this.settings});
+
+  final BifuSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final caption = AppTextStyle.caption1
+        .of(context)
+        .copyWith(color: scheme.onSurfaceVariant);
+    final config = settings.m3GlassConfig;
+    final opacityPct = (settings.m3GlassOpacity * 100).round();
+    final blurPct = (settings.m3GlassBlur * 100).round();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedControl<M3GlassMode>(
+            value: settings.m3GlassMode,
+            onChanged: settings.applyM3GlassMode,
+            segments: const [
+              (M3GlassMode.off, '关闭'),
+              (M3GlassMode.subtle, '轻雾通透'),
+              (M3GlassMode.full, '沉浸毛玻璃'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('一键预设', style: caption),
+              for (final preset in M3GlassPreset.values)
+                FilterChip(
+                  label: preset.label,
+                  selected: preset.matches(config),
+                  onSelected: (_) => settings.applyM3GlassPreset(preset),
+                ),
+            ],
+          ),
+          if (settings.m3GlassMode != M3GlassMode.off) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Text(
+                  '表面不透明度',
+                  style: AppTextStyle.subheadline
+                      .of(context)
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+                const Spacer(),
+                Text(
+                  '$opacityPct%',
+                  style: AppTextStyle.subheadline
+                      .of(context)
+                      .copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ],
+            ),
+            Slider(
+              value: settings.m3GlassOpacity,
+              min: M3GlassConfig.minOpacity,
+              max: M3GlassConfig.maxOpacity,
+              divisions: 55,
+              label: '$opacityPct%',
+              onChanged: settings.applyM3GlassOpacity,
+            ),
+            if (settings.m3GlassOpacity < 0.62)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  '极低透明度在复杂背景图下可能降低文字清晰度',
+                  style: caption.copyWith(color: scheme.error),
+                ),
+              ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Text(
+                  '磨砂模糊度',
+                  style: AppTextStyle.subheadline
+                      .of(context)
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+                const Spacer(),
+                Text(
+                  '$blurPct%',
+                  style: AppTextStyle.subheadline
+                      .of(context)
+                      .copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ],
+            ),
+            Slider(
+              value: settings.m3GlassBlur,
+              min: M3GlassConfig.minBlurScale,
+              max: M3GlassConfig.maxBlurScale,
+              divisions: 15,
+              label: '$blurPct%',
+              onChanged: settings.applyM3GlassBlur,
+            ),
+            Text('仅作用于顶栏、底栏、弹窗与弹层；滚动列表卡片永不挂独立模糊。', style: caption),
+          ],
+        ],
       ),
     );
   }

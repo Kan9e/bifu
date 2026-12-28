@@ -110,6 +110,7 @@ class _StubRepo extends ZhihuRepo {
     required int contentId,
     String orderBy = 'score',
     String? nextUrl,
+    String? segmentId,
   }) async => const ZhihuPageResult(items: [], isEnd: true, totals: 0);
 }
 
@@ -252,6 +253,8 @@ Widget _wrapPage({
     child: Consumer<BifuSettings>(
       builder: (context, s, _) => PrismApp(
         uiStyle: s.uiStyle,
+        m3Glass: s.m3GlassConfig,
+        m3DockLayout: s.m3DockLayout,
         pureBlack: s.pureBlack,
         contrastLevel: s.contrastLevel,
         liquidGlass: s.isM3 ? null : s.liquidGlassQuality,
@@ -262,6 +265,7 @@ Widget _wrapPage({
           uiStyle: s.uiStyle,
           contrastLevel: s.contrastLevel.value,
           pureBlack: s.pureBlack,
+          m3Glass: s.m3GlassConfig,
         ),
         localizationsDelegates: BifuUiLocalizations.delegates,
         supportedLocales: const [Locale('zh', 'CN')],
@@ -311,16 +315,38 @@ void main() {
       settings.applyUiStyle(UiStyle.material3);
       expect(settings.activeColorStyle, ColorStyle.fidelity);
 
+      // M3 毛玻璃与悬浮底栏独立持久化，不污染 Prism
+      expect(settings.m3GlassMode, M3GlassMode.subtle);
+      expect(
+        settings.m3GlassOpacity,
+        closeTo(M3GlassConfig.defaultOpacity, 0.001),
+      );
+      expect(
+        settings.m3GlassBlur,
+        closeTo(M3GlassConfig.defaultBlurScale, 0.001),
+      );
+      expect(settings.m3DockLayout, M3DockLayout.fixed);
+      settings.applyM3GlassPreset(M3GlassPreset.frosted);
+      settings.applyM3GlassOpacity(0.68);
+      settings.applyM3GlassBlur(1.2);
+      settings.applyM3DockLayout(M3DockLayout.floating);
+
       // 冷启动读回依然各自独立
       final reloaded = BifuSettings(prefs);
       expect(reloaded.uiStyle, UiStyle.material3);
       expect(reloaded.colorStyle, ColorStyle.soft);
       expect(reloaded.m3ColorStyle, ColorStyle.fidelity);
+      expect(reloaded.m3GlassMode, M3GlassMode.full);
+      expect(reloaded.m3GlassOpacity, closeTo(0.68, 0.001));
+      expect(reloaded.m3GlassBlur, closeTo(1.2, 0.001));
+      expect(reloaded.m3DockLayout, M3DockLayout.floating);
+      expect(reloaded.liquidGlass, LiquidGlassLevel.ultra);
+      expect(reloaded.dockLayout, DockLayout.fixed);
     });
   });
 
   group('M3 视觉、材质、纯黑与对比度', () {
-    testWidgets('M3 下 LiquidGlassScope 为 false，且无组件级 BackdropFilter', (
+    testWidgets('M3 默认轻雾模式启用原生 BackdropFilter 且 LiquidGlassScope 为 false', (
       tester,
     ) async {
       final settings = await _pumpApp(
@@ -331,6 +357,21 @@ void main() {
         },
       );
       expect(settings.liquidGlass, LiquidGlassLevel.ultra);
+      expect(settings.m3GlassMode, M3GlassMode.subtle);
+      final ctx = tester.element(find.byType(AdaptiveShellScaffold));
+      expect(LiquidGlassScope.of(ctx), isFalse);
+      expect(find.byType(BackdropFilter), findsWidgets);
+    });
+
+    testWidgets('M3 关闭毛玻璃后零 BackdropFilter', (tester) async {
+      await _pumpApp(
+        tester,
+        initialPrefs: {
+          'ui_style': UiStyle.material3.index,
+          'm3_glass_mode': M3GlassMode.off.indexValue,
+          'liquid_glass': LiquidGlassLevel.ultra.index,
+        },
+      );
       final ctx = tester.element(find.byType(AdaptiveShellScaffold));
       expect(LiquidGlassScope.of(ctx), isFalse);
       expect(find.byType(BackdropFilter), findsNothing);
@@ -362,7 +403,7 @@ void main() {
       }
     });
 
-    test('M3 背景图模式使用纯半透明 5 阶 Tonal 色阶（0.72–0.92）', () {
+    test('M3 背景图模式使用轻雾默认 5 阶 Tonal 色阶（0.56–0.88）', () {
       final theme = bifuTheme(
         brightness: Brightness.light,
         accentArgb: defaultAccent.toARGB32(),
@@ -370,11 +411,11 @@ void main() {
         uiStyle: UiStyle.material3,
         backdrop: true,
       );
-      expect(theme.colorScheme.surface.a, closeTo(0.72, 0.01));
-      expect(theme.colorScheme.surfaceContainerLow.a, closeTo(0.74, 0.01));
+      expect(theme.colorScheme.surface.a, closeTo(0.56, 0.01));
+      expect(theme.colorScheme.surfaceContainerLow.a, closeTo(0.76, 0.01));
       expect(theme.colorScheme.surfaceContainer.a, closeTo(0.80, 0.01));
-      expect(theme.colorScheme.surfaceContainerHigh.a, closeTo(0.88, 0.01));
-      expect(theme.colorScheme.surfaceContainerHighest.a, closeTo(0.92, 0.01));
+      expect(theme.colorScheme.surfaceContainerHigh.a, closeTo(0.84, 0.01));
+      expect(theme.colorScheme.surfaceContainerHighest.a, closeTo(0.88, 0.01));
     });
 
     test('contrast_level 提升 M3 前景背景对比度', () {
@@ -426,15 +467,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('外观与 MD Glass'), findsOneWidget);
-      expect(find.text('MD Glass 界面风格'), findsOneWidget);
+      expect(find.text('外观与布局'), findsOneWidget);
+      expect(find.text('主题与外观'), findsOneWidget);
       expect(find.text('液态玻璃档位'), findsNothing);
       expect(
         find.byWidgetPredicate((w) => w is SizedBox && w.height == 2),
         findsWidgets,
       );
 
-      await tester.tap(find.text('MD Glass 界面风格'));
+      await tester.tap(find.text('主题与外观'));
       await tester.pumpAndSettle();
       expect(find.byType(UiStyleSettingsPage), findsOneWidget);
       expect(find.text('Material 3 Expressive 实时预览'), findsOneWidget);
@@ -461,6 +502,30 @@ void main() {
         );
         final barRect = tester.getRect(find.byType(NavigationBar));
         expect(barRect.width, closeTo(size.width, 0.5));
+        expect(find.byType(NavigationDock), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('M3 悬浮胶囊底栏在 412dp / 360dp / 1.25x 大字号下均渲染且无溢出', (tester) async {
+      for (final (size, scale) in const [
+        (Size(412, 915), 1.0),
+        (Size(360, 800), 1.0),
+        (Size(412, 915), 1.25),
+      ]) {
+        await _pumpApp(
+          tester,
+          size: size,
+          textScale: scale,
+          initialPrefs: {
+            'ui_style': UiStyle.material3.index,
+            'm3_dock_layout': M3DockLayout.floating.indexValue,
+          },
+        );
+        final barRect = tester.getRect(find.byType(M3FloatingNavigationBar));
+        expect(barRect.height, closeTo(m3FloatingBarHeight, 0.5));
+        expect(barRect.width, closeTo(dockBarWidthFor(size.width, 4), 0.5));
+        expect(barRect.center.dx, closeTo(size.width / 2, 0.5));
         expect(find.byType(NavigationDock), findsNothing);
         expect(tester.takeException(), isNull);
       }
@@ -634,6 +699,13 @@ void main() {
       expect(
         find.byKey(const ValueKey('m3-connected-vote-group')),
         findsWidgets,
+      );
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('answer-dock-bar')),
+          matching: find.byType(BifuSlideHidden),
+        ),
+        findsOneWidget,
       );
     });
 

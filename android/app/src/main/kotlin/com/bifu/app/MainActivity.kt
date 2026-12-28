@@ -186,6 +186,17 @@ class MainActivity : FlutterActivity() {
                             result.success(shareImage(bytes, name))
                         }
                     }
+                    "shareImages" -> {
+                        val raw = call.argument<List<Map<String, Any?>>>("images").orEmpty()
+                        val subject = call.argument<String>("subject")
+                        result.success(shareImages(raw, subject))
+                    }
+                    "shareContent" -> {
+                        val text = call.argument<String>("text").orEmpty()
+                        val raw = call.argument<List<Map<String, Any?>>>("images").orEmpty()
+                        val subject = call.argument<String>("subject")
+                        result.success(shareContent(text, raw, subject))
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -523,6 +534,93 @@ class MainActivity : FlutterActivity() {
                 clipData = ClipData.newRawUri("image", uri)
             }
             startActivity(Intent.createChooser(intent, "分享图片"))
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private data class SharedImage(val uri: Uri, val mime: String)
+
+    /// 把 Dart 侧传来的图片写到 cache/shared_images 并换成 content:// URI。
+    private fun writeSharedImages(raw: List<Map<String, Any?>>): List<SharedImage> {
+        val dir = File(cacheDir, "shared_images").apply { mkdirs() }
+        val stamp = System.currentTimeMillis()
+        val out = mutableListOf<SharedImage>()
+        raw.forEachIndexed { index, item ->
+            val bytes = item["bytes"] as? ByteArray
+            if (bytes == null || bytes.isEmpty()) return@forEachIndexed
+            val rawName = (item["name"] as? String)?.takeIf { it.isNotBlank() }
+                ?: "bifu_share_$index.jpg"
+            val safeName = rawName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val file = File(dir, "${stamp}_${index}_$safeName")
+            file.writeBytes(bytes)
+            val ext = safeName.substringAfterLast('.', "jpg").lowercase(Locale.US)
+            val mime = when (ext) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                else -> "image/jpeg"
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            out.add(SharedImage(uri, mime))
+        }
+        return out
+    }
+
+    private fun applyImageIntent(intent: Intent, images: List<SharedImage>) {
+        // 用 */* 作为统一类型：同时携带 EXTRA_TEXT 与 EXTRA_STREAM 时，
+        // 接收方（如 Obsidian 的分享入口）才能按 text/* 或 image/* 都匹配到。
+        intent.type = "*/*"
+        val uris = ArrayList(images.map { it.uri })
+        if (images.size == 1) {
+            intent.putExtra(Intent.EXTRA_STREAM, uris[0])
+        } else {
+            intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        }
+        val clip = ClipData.newUri(contentResolver, "image", uris[0])
+        for (i in 1 until uris.size) {
+            clip.addItem(ClipData.Item(uris[i]))
+        }
+        intent.clipData = clip
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    private fun shareImages(raw: List<Map<String, Any?>>, subject: String?): Boolean {
+        return try {
+            val images = writeSharedImages(raw)
+            if (images.isEmpty()) return false
+            val action = if (images.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE
+            val intent = Intent(action)
+            applyImageIntent(intent, images)
+            if (!subject.isNullOrBlank()) intent.putExtra(Intent.EXTRA_SUBJECT, subject)
+            startActivity(Intent.createChooser(intent, "分享图片"))
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /// 文字 + 图片一起分享。图片为空时退化为纯文字分享；文字为空时退化为纯图片分享。
+    private fun shareContent(
+        text: String,
+        raw: List<Map<String, Any?>>,
+        subject: String?,
+    ): Boolean {
+        if (raw.isEmpty()) return shareText(text, subject)
+        return try {
+            val images = writeSharedImages(raw)
+            if (images.isEmpty()) return shareText(text, subject)
+            val action = if (images.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE
+            val intent = Intent(action)
+            applyImageIntent(intent, images)
+            if (text.isNotBlank()) {
+                intent.putExtra(Intent.EXTRA_TEXT, text)
+            }
+            if (!subject.isNullOrBlank()) {
+                intent.putExtra(Intent.EXTRA_SUBJECT, subject)
+            }
+            startActivity(Intent.createChooser(intent, "分享"))
             true
         } catch (_: Throwable) {
             false

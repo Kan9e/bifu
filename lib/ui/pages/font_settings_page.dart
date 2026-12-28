@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -59,9 +60,9 @@ class FontSettingsPage extends StatelessWidget {
                     children: [
                       Text(
                         '全局缩放',
-                        style: AppTextStyle.subheadline.of(context).copyWith(
-                          color: scheme.onSurface,
-                        ),
+                        style: AppTextStyle.subheadline
+                            .of(context)
+                            .copyWith(color: scheme.onSurface),
                       ),
                       const Spacer(),
                       if (scalePercent != 100) ...[
@@ -79,10 +80,12 @@ class FontSettingsPage extends StatelessWidget {
                             ),
                             child: Text(
                               '重置 100%',
-                              style: AppTextStyle.caption2.of(context).copyWith(
-                                color: scheme.primary,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: AppTextStyle.caption2
+                                  .of(context)
+                                  .copyWith(
+                                    color: scheme.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                             ),
                           ),
                         ),
@@ -117,6 +120,41 @@ class FontSettingsPage extends StatelessWidget {
               ),
             ),
           ),
+          const BifuSectionTitle('正文排版'),
+          BifuSettingsGroup(
+            children: [
+              ListRow(
+                leading: const GlyphIcon(SettingsGlyphs.typography, size: 20),
+                title: const Text('正文行高'),
+                subtitle: Text(settings.lineHeight.toStringAsFixed(2)),
+                trailing: SizedBox(
+                  width: 140,
+                  child: Slider(
+                    key: const ValueKey('line-height-slider'),
+                    value: settings.lineHeight,
+                    min: 1.35,
+                    max: 2.1,
+                    onChanged: settings.setLineHeight,
+                  ),
+                ),
+              ),
+              ListRow(
+                leading: const GlyphIcon(SettingsGlyphs.typography, size: 20),
+                title: const Text('正文段间距'),
+                subtitle: Text('${settings.blockSpacing.round()} dp'),
+                trailing: SizedBox(
+                  width: 140,
+                  child: Slider(
+                    key: const ValueKey('block-spacing-slider'),
+                    value: settings.blockSpacing,
+                    min: 6,
+                    max: 24,
+                    onChanged: settings.setBlockSpacing,
+                  ),
+                ),
+              ),
+            ],
+          ),
           const BifuSectionTitle('分类微调'),
           for (final category in FontCategory.values)
             Padding(
@@ -127,9 +165,9 @@ class FontSettingsPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
             child: Text(
               '分类字号与全局缩放相乘生效；字重选「默认」时沿用各处原有设计。',
-              style: AppTextStyle.caption1.of(context).copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
         ],
@@ -169,9 +207,9 @@ class _CategoryCard extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         category.hint,
-                        style: AppTextStyle.caption1.of(context).copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -180,10 +218,8 @@ class _CategoryCard extends StatelessWidget {
                 _ScaleStepper(
                   label: category.label,
                   value: tuning.scale,
-                  onStep: (steps) => settings.adjustFontTuning(
-                    category,
-                    scaleSteps: steps,
-                  ),
+                  onStep: (steps) =>
+                      settings.adjustFontTuning(category, scaleSteps: steps),
                 ),
               ],
             ),
@@ -286,10 +322,12 @@ class _StepButton extends StatelessWidget {
           child: Center(
             child: Text(
               label,
-              style: AppTextStyle.headline.of(context).copyWith(
-                color: enabled ? scheme.onSurface : scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
+              style: AppTextStyle.headline
+                  .of(context)
+                  .copyWith(
+                    color: enabled ? scheme.onSurface : scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
             ),
           ),
         ),
@@ -337,9 +375,9 @@ class _FontPreview extends StatelessWidget {
       height: 1.48,
       color: scheme.onSurface,
     );
-    final metaStyle = AppTextStyle.caption1.of(context).copyWith(
-      color: scheme.onSurfaceVariant,
-    );
+    final metaStyle = AppTextStyle.caption1
+        .of(context)
+        .copyWith(color: scheme.onSurfaceVariant);
 
     return BifuCard(
       child: SurfaceScope(
@@ -400,15 +438,9 @@ class _FontPreview extends StatelessWidget {
                     child: const Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _PreviewSubLine(
-                          name: 'Longquawl',
-                          text: '我们必须知道！现在！',
-                        ),
+                        _PreviewSubLine(name: 'Longquawl', text: '我们必须知道！现在！'),
                         SizedBox(height: 6),
-                        _PreviewSubLine(
-                          name: '深思',
-                          text: '好吧，那个伟大问题的答案...42。',
-                        ),
+                        _PreviewSubLine(name: '深思', text: '好吧，那个伟大问题的答案...42。'),
                       ],
                     ),
                   ),

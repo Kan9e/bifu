@@ -667,12 +667,22 @@ void main() {
 
         // 正文卡片内嵌操作行可见时，悬浮栏淡出让位（操作栏融进回答卡片）
         AnimatedOpacity findBottomBarOpacity() {
-          final bar = find.byKey(const ValueKey('answer-dock-bar'));
-          final ancestor = find.ancestor(
-            of: bar,
-            matching: find.byType(AnimatedOpacity),
+          // 隐藏后 BifuSlideHidden 会把底栏 Offstage（不再绘制/命中），
+          // 但淡出用的 AnimatedOpacity 仍在树里，查样式时要允许 offstage。
+          final bar = find.byKey(
+            const ValueKey('answer-dock-bar'),
+            skipOffstage: false,
           );
-          return tester.widget<AnimatedOpacity>(ancestor.first);
+          AnimatedOpacity? found;
+          tester.element(bar).visitAncestorElements((ancestor) {
+            final widget = ancestor.widget;
+            if (widget is AnimatedOpacity) {
+              found = widget;
+              return false;
+            }
+            return true;
+          });
+          return found!;
         }
 
         final position = tester
@@ -1195,6 +1205,7 @@ class _FakeZhihuRepo extends ZhihuRepo {
     required int contentId,
     String orderBy = 'score',
     String? nextUrl,
+    String? segmentId,
   }) async => ZhihuPageResult(
     items: comments,
     isEnd: true,

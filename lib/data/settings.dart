@@ -243,7 +243,17 @@ class BifuSettings extends ChangeNotifier {
   bool blurEffects = true;
   ColorStyle colorStyle = ColorStyle.soft;
   ColorStyle m3ColorStyle = ColorStyle.expressive;
+  M3GlassMode m3GlassMode = M3GlassMode.subtle;
+  double m3GlassOpacity = M3GlassConfig.defaultOpacity;
+  double m3GlassBlur = M3GlassConfig.defaultBlurScale;
+  M3DockLayout m3DockLayout = M3DockLayout.fixed;
   LiquidGlassLevel liquidGlass = LiquidGlassLevel.standard;
+
+  M3GlassConfig get m3GlassConfig => M3GlassConfig(
+    mode: m3GlassMode,
+    opacity: m3GlassOpacity,
+    blurScale: m3GlassBlur,
+  );
   bool topBarGlassEdge = false;
   DockLayout dockLayout = DockLayout.floating;
   double cornerScale = 1.0;
@@ -420,6 +430,14 @@ class BifuSettings extends ChangeNotifier {
     m3ColorStyle = m3StyleIdx == null
         ? ColorStyle.expressive
         : ColorStyle.values[m3StyleIdx.clamp(0, ColorStyle.values.length - 1)];
+    m3GlassMode = M3GlassMode.fromIndex(_readIntOrNull('m3_glass_mode'));
+    m3GlassOpacity = normalizeM3GlassOpacity(
+      _readDouble('m3_glass_opacity', M3GlassConfig.defaultOpacity),
+    );
+    m3GlassBlur = normalizeM3GlassBlur(
+      _readDouble('m3_glass_blur', M3GlassConfig.defaultBlurScale),
+    );
+    m3DockLayout = M3DockLayout.fromIndex(_readIntOrNull('m3_dock_layout'));
     final glassIdx = _readIntOrNull('liquid_glass');
     liquidGlass = glassIdx == null
         ? LiquidGlassLevel.standard
@@ -613,6 +631,51 @@ class BifuSettings extends ChangeNotifier {
     if (m3ColorStyle == value) return;
     m3ColorStyle = value;
     _prefs.setInt('m3_color_style', value.index);
+    notifyListeners();
+  }
+
+  void applyM3GlassMode(M3GlassMode value) {
+    if (m3GlassMode == value) return;
+    m3GlassMode = value;
+    _prefs.setInt('m3_glass_mode', value.indexValue);
+    notifyListeners();
+  }
+
+  void applyM3GlassOpacity(double value) {
+    final next = normalizeM3GlassOpacity(value);
+    if ((m3GlassOpacity - next).abs() < 0.001) return;
+    m3GlassOpacity = next;
+    _prefs.setDouble('m3_glass_opacity', next);
+    notifyListeners();
+  }
+
+  void applyM3GlassBlur(double value) {
+    final next = normalizeM3GlassBlur(value);
+    if ((m3GlassBlur - next).abs() < 0.001) return;
+    m3GlassBlur = next;
+    _prefs.setDouble('m3_glass_blur', next);
+    notifyListeners();
+  }
+
+  void applyM3GlassPreset(M3GlassPreset preset) {
+    final changed =
+        m3GlassMode != preset.mode ||
+        (m3GlassOpacity - preset.opacity).abs() >= 0.001 ||
+        (m3GlassBlur - preset.blurScale).abs() >= 0.001;
+    if (!changed) return;
+    m3GlassMode = preset.mode;
+    m3GlassOpacity = preset.opacity;
+    m3GlassBlur = preset.blurScale;
+    _prefs.setInt('m3_glass_mode', preset.mode.indexValue);
+    _prefs.setDouble('m3_glass_opacity', preset.opacity);
+    _prefs.setDouble('m3_glass_blur', preset.blurScale);
+    notifyListeners();
+  }
+
+  void applyM3DockLayout(M3DockLayout value) {
+    if (m3DockLayout == value) return;
+    m3DockLayout = value;
+    _prefs.setInt('m3_dock_layout', value.indexValue);
     notifyListeners();
   }
 

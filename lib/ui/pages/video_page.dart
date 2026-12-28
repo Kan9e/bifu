@@ -274,7 +274,7 @@ class _ZhihuVideoPageState extends State<ZhihuVideoPage> {
 
     // 候选：当前档 → 其余档位（任一档 403 / 编码不支持时自动回退）。
     final attempts = <ZhihuVideoQuality>[
-      if (_quality != null) _quality!,
+      ?_quality,
       if (allowFallback)
         ...info.qualities.where((q) => q.url != _quality?.url),
     ];
@@ -509,119 +509,132 @@ class _ZhihuVideoPageState extends State<ZhihuVideoPage> {
   Widget build(BuildContext context) {
     final controller = _controller;
     final topInset = MediaQuery.paddingOf(context).top;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      // 整页纯黑：状态栏 / 导航条图标必须用亮色，离开时在 dispose 里还原。
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Color(0x00000000),
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: Color(0xFF000000),
-        systemNavigationBarIconBrightness: Brightness.light,
-        systemNavigationBarDividerColor: Color(0x00000000),
-      ),
-      child: PopScope(
-        // 全屏时先把返回键吃掉：第一下退全屏，第二下才关页面。
-        canPop: !_fullscreen,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _fullscreen) unawaited(_setFullscreen(false));
-        },
-        child: ColoredBox(
-          color: const Color(0xFF000000),
-          child: Stack(
-            children: [
-              Positioned.fill(child: _buildStage(controller)),
-              if (!_inPip && !_locked)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  child: _chrome(
-                    Listener(
-                      onPointerDown: (_) => _bumpControls(),
-                      child: _buildTopBar(context, topInset),
-                    ),
-                  ),
-                ),
-              if (!_inPip && _hudLabel != null)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: Center(
-                      child: _GestureHudBadge(
-                        label: _hudLabel!,
-                        progress: _hudProgress,
+    // 本页是独立全屏路由，根上没有 Scaffold / PrismScaffold 提供
+    // DefaultTextStyle；不显式指定的话，所有 Text 会继承 WidgetsApp 的
+    // 黄色双下划线 48px 回退样式。这里给出应用排版体系里的正文样式。
+    final viewerTextStyle = AppTextStyle.body
+        .of(context)
+        .copyWith(
+          color: const Color(0xFFFFFFFF),
+          decoration: TextDecoration.none,
+        );
+    return DefaultTextStyle(
+      style: viewerTextStyle,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        // 整页纯黑：状态栏 / 导航条图标必须用亮色，离开时在 dispose 里还原。
+        value: const SystemUiOverlayStyle(
+          statusBarColor: Color(0x00000000),
+          statusBarIconBrightness: Brightness.light,
+          statusBarBrightness: Brightness.dark,
+          systemNavigationBarColor: Color(0xFF000000),
+          systemNavigationBarIconBrightness: Brightness.light,
+          systemNavigationBarDividerColor: Color(0x00000000),
+        ),
+        child: PopScope(
+          // 全屏时先把返回键吃掉：第一下退全屏，第二下才关页面。
+          canPop: !_fullscreen,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _fullscreen) unawaited(_setFullscreen(false));
+          },
+          child: ColoredBox(
+            color: const Color(0xFF000000),
+            child: Stack(
+              children: [
+                Positioned.fill(child: _buildStage(controller)),
+                if (!_inPip && !_locked)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    child: _chrome(
+                      Listener(
+                        onPointerDown: (_) => _bumpControls(),
+                        child: _buildTopBar(context, topInset),
                       ),
                     ),
                   ),
-                ),
-              if (!_inPip && !_locked && _boostRate != null)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: topInset + 58,
-                  child: IgnorePointer(
-                    child: Center(child: _BoostSpeedBadge(rate: _boostRate!)),
+                if (!_inPip && _hudLabel != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Center(
+                        child: _GestureHudBadge(
+                          label: _hudLabel!,
+                          progress: _hudProgress,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              if (!_inPip && controller != null)
-                Positioned(
-                  left: 14,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: AnimatedOpacity(
-                      opacity: (_locked || !_fullscreen || _controlsVisible)
-                          ? 1
-                          : 0,
-                      duration: const Duration(milliseconds: 180),
-                      child: IgnorePointer(
-                        ignoring: !_locked && _fullscreen && !_controlsVisible,
-                        child: BifuTapSurface(
-                          pill: true,
-                          fill: const Color(0x88000000),
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            setState(() {
-                              _locked = !_locked;
-                              _controlsVisible = !_locked;
-                            });
-                            if (!_locked) _bumpControls();
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: GlyphIcon(
-                              _locked ? BifuGlyphs.lock : BifuGlyphs.lockOpen,
-                              size: 18,
-                              color: const Color(0xFFFFFFFF),
+                if (!_inPip && !_locked && _boostRate != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: topInset + 58,
+                    child: IgnorePointer(
+                      child: Center(child: _BoostSpeedBadge(rate: _boostRate!)),
+                    ),
+                  ),
+                if (!_inPip && controller != null)
+                  Positioned(
+                    left: 14,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: AnimatedOpacity(
+                        opacity: (_locked || !_fullscreen || _controlsVisible)
+                            ? 1
+                            : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: IgnorePointer(
+                          ignoring:
+                              !_locked && _fullscreen && !_controlsVisible,
+                          child: BifuTapSurface(
+                            pill: true,
+                            fill: const Color(0x88000000),
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _locked = !_locked;
+                                _controlsVisible = !_locked;
+                              });
+                              if (!_locked) _bumpControls();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: GlyphIcon(
+                                _locked ? BifuGlyphs.lock : BifuGlyphs.lockOpen,
+                                size: 18,
+                                color: const Color(0xFFFFFFFF),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              if (!_inPip && !_locked && controller != null)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: _chrome(
-                    Listener(
-                      onPointerDown: (_) => _bumpControls(),
-                      child: _Controls(
-                        controller: controller,
-                        speed: _speed,
-                        boostRate: _boostRate,
-                        fullscreen: _fullscreen,
-                        onPickSpeed: _pickSpeed,
-                        onToggle: _toggle,
-                        onToggleFullscreen: () =>
-                            unawaited(_setFullscreen(!_fullscreen)),
-                        onScrubChanged: _onScrubChanged,
+                if (!_inPip && !_locked && controller != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _chrome(
+                      Listener(
+                        onPointerDown: (_) => _bumpControls(),
+                        child: _Controls(
+                          controller: controller,
+                          speed: _speed,
+                          boostRate: _boostRate,
+                          fullscreen: _fullscreen,
+                          onPickSpeed: _pickSpeed,
+                          onToggle: _toggle,
+                          onToggleFullscreen: () =>
+                              unawaited(_setFullscreen(!_fullscreen)),
+                          onScrubChanged: _onScrubChanged,
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

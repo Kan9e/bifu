@@ -5,13 +5,14 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/account_store.dart';
 import '../../data/custom_images.dart';
 import '../../data/monet_color.dart';
 import '../../data/settings.dart';
 import '../theme.dart' show argbToHex;
 import '../widgets/app_background.dart';
 import '../widgets/common.dart';
-import '../widgets/glyphs.dart';
+import '../widgets/custom_cover_actions.dart';
 
 /// 自定义背景图：选图 / 移除、模糊度滑杆、从背景图 Monet 取色开关。
 ///
@@ -67,8 +68,13 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<BifuSettings>();
+    final accounts = _maybeAccounts(context);
     final scheme = context.colorScheme;
     final hasImage = storedImageExists(settings.backgroundImagePath);
+    final selfProfileId = accounts?.session.profile?.id ?? '';
+    final hasCustomCover =
+        selfProfileId.isNotEmpty &&
+        storedImageExists(settings.profileCoverFor(selfProfileId));
     final blur = settings.backgroundBlur;
     final seeds = settings.backgroundSeed == 0
         ? null
@@ -113,7 +119,7 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             GlyphIcon(
-                              BifuGlyphs.image,
+                              SettingsGlyphs.wallpaper,
                               size: 34,
                               color: scheme.onSurfaceVariant.withValues(
                                 alpha: 0.6,
@@ -209,7 +215,10 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 BifuListRow(
-                  leading: const GlyphIcon(BifuGlyphs.palette, size: 20),
+                  leading: const GlyphIcon(
+                    SettingsGlyphs.colorSwatch,
+                    size: 20,
+                  ),
                   title: const Text('从背景图 Monet 取色'),
                   subtitle: Text(
                     !hasImage
@@ -254,9 +263,43 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage> {
             padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
             child: Text('背景图与取色结果只保存在本机，不会上传或同步到知乎。', style: caption),
           ),
+          const BifuSectionTitle('个人页头图'),
+          BifuSettingsGroup(
+            children: [
+              BifuListRow(
+                leading: const GlyphIcon(SettingsGlyphs.wallpaper, size: 20),
+                title: const Text('个人页头图'),
+                subtitle: Text(
+                  (accounts?.isLoggedIn ?? false) && selfProfileId.isNotEmpty
+                      ? hasCustomCover
+                            ? '已设置自定义头图 · 仅本机，不同步到知乎'
+                            : '从相册选择 · 仅本机，不同步到知乎'
+                      : '登录后可为自己的主页更换头图',
+                ),
+                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                onPressed: () {
+                  if (!(accounts?.isLoggedIn ?? false) ||
+                      selfProfileId.isEmpty) {
+                    showBifuToast(context, '请先登录再设置个人页头图');
+                    return;
+                  }
+                  chooseProfileCover(context, selfProfileId);
+                },
+              ),
+            ],
+          ),
         ],
       ),
     );
+  }
+}
+
+/// 背景页可能被单测单独挂起而没有 `AccountStore`；缺省按游客处理。
+AccountStore? _maybeAccounts(BuildContext context) {
+  try {
+    return context.watch<AccountStore>();
+  } on ProviderNotFoundException {
+    return null;
   }
 }
 

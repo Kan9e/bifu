@@ -220,6 +220,157 @@ class ZhihuPageResult<T> {
   final int totals;
 }
 
+/// 知乎「划线评论」：正文段落上的一段高亮划线（服务端 `segment_infos[].marks[]`）。
+class ZhihuSegmentMark {
+  const ZhihuSegmentMark({
+    required this.startIndex,
+    required this.endIndex,
+    this.segIds = const [],
+    this.isLike = false,
+    this.isSpan = false,
+    this.likeCount = 0,
+    this.commentCount = 0,
+    this.myCommentCount = 0,
+  });
+
+  final int startIndex;
+  final int endIndex;
+  final List<String> segIds;
+  final bool isLike;
+  final bool isSpan;
+  final int likeCount;
+  final int commentCount;
+  final int myCommentCount;
+
+  String get segmentId => segIds.join(',');
+
+  factory ZhihuSegmentMark.fromJson(Map<String, dynamic> json) {
+    final info = jsonMap(json['seg_info'] ?? json['segInfo']);
+    final rawIds = info['seg_ids'] ?? info['segIds'] ?? json['seg_ids'];
+    final ids = <String>[];
+    if (rawIds is List) {
+      for (final id in rawIds) {
+        final s = id?.toString().trim() ?? '';
+        if (s.isNotEmpty) ids.add(s);
+      }
+    } else if (rawIds != null) {
+      for (final id in rawIds.toString().split(',')) {
+        final s = id.trim();
+        if (s.isNotEmpty) ids.add(s);
+      }
+    }
+    return ZhihuSegmentMark(
+      startIndex: jsonInt(json['start_index'] ?? json['startIndex']),
+      endIndex: jsonInt(json['end_index'] ?? json['endIndex']),
+      segIds: ids,
+      isLike: _jsonBool(info['is_like'] ?? info['isLike']),
+      isSpan: _jsonBool(info['is_span'] ?? info['isSpan']),
+      likeCount: jsonInt(info['like_count'] ?? info['likeCount']),
+      commentCount: jsonInt(info['comment_count'] ?? info['commentCount']),
+      myCommentCount: jsonInt(
+        info['my_comment_count'] ?? info['myCommentCount'],
+      ),
+    );
+  }
+
+  ZhihuSegmentMark copyWith({
+    List<String>? segIds,
+    bool? isLike,
+    int? likeCount,
+    int? commentCount,
+    int? myCommentCount,
+  }) {
+    return ZhihuSegmentMark(
+      startIndex: startIndex,
+      endIndex: endIndex,
+      segIds: segIds ?? this.segIds,
+      isLike: isLike ?? this.isLike,
+      isSpan: isSpan,
+      likeCount: likeCount ?? this.likeCount,
+      commentCount: commentCount ?? this.commentCount,
+      myCommentCount: myCommentCount ?? this.myCommentCount,
+    );
+  }
+}
+
+bool _jsonBool(Object? v) => v == true || v == 1 || v == '1' || v == 'true';
+
+/// 知乎「划线评论」：一个正文段落（`p[data-pid]`）上的全部划线。
+class ZhihuSegmentInfo {
+  const ZhihuSegmentInfo({
+    required this.pid,
+    required this.text,
+    this.marks = const [],
+  });
+
+  final String pid;
+  final String text;
+  final List<ZhihuSegmentMark> marks;
+
+  factory ZhihuSegmentInfo.fromJson(Map<String, dynamic> json) {
+    final marks = <ZhihuSegmentMark>[];
+    final rawMarks = json['marks'];
+    if (rawMarks is List) {
+      for (final m in rawMarks.whereType<Map>()) {
+        final mark = ZhihuSegmentMark.fromJson(Map<String, dynamic>.from(m));
+        if (mark.endIndex > mark.startIndex) marks.add(mark);
+      }
+    }
+    return ZhihuSegmentInfo(
+      pid: (json['pid'] ?? '').toString(),
+      text: (json['text'] ?? '').toString(),
+      marks: marks,
+    );
+  }
+
+  ZhihuSegmentInfo copyWith({List<ZhihuSegmentMark>? marks}) =>
+      ZhihuSegmentInfo(pid: pid, text: text, marks: marks ?? this.marks);
+}
+
+/// 一次划线评论的目标：既可以是已存在的划线（带 `segmentId`），
+/// 也可以是用户刚刚在正文里选中的新片段（尚未有 `segmentId`）。
+class ZhihuSegmentTarget {
+  const ZhihuSegmentTarget({
+    this.segmentId = '',
+    required this.content,
+    required this.paragraphId,
+    required this.startOffset,
+    required this.endOffset,
+    this.isLike = false,
+    this.likeCount = 0,
+    this.commentCount = 0,
+  });
+
+  final String segmentId;
+  final String content;
+  final String paragraphId;
+  final int startOffset;
+  final int endOffset;
+  final bool isLike;
+  final int likeCount;
+  final int commentCount;
+
+  bool get hasSegmentId => segmentId.isNotEmpty;
+
+  ZhihuSegmentTarget copyWith({
+    String? segmentId,
+    bool? isLike,
+    int? likeCount,
+    int? commentCount,
+  }) {
+    return ZhihuSegmentTarget(
+      segmentId: segmentId ?? this.segmentId,
+      content: content,
+      paragraphId: paragraphId,
+      startOffset: startOffset,
+      endOffset: endOffset,
+      isLike: isLike ?? this.isLike,
+      likeCount: likeCount ?? this.likeCount,
+      commentCount: commentCount ?? this.commentCount,
+    );
+  }
+}
+
 class ZhihuContentDetail {
   const ZhihuContentDetail({
     required this.type,
@@ -247,6 +398,8 @@ class ZhihuContentDetail {
     this.images = const [],
     this.videoUrl = '',
     this.topics = const [],
+    this.segmentInfos = const [],
+    this.allowSegmentInteraction = true,
   });
 
   final ZhihuItemType type;
@@ -276,6 +429,12 @@ class ZhihuContentDetail {
   final List<String> images;
   final String videoUrl;
   final List<({String id, String name})> topics;
+
+  /// 正文划线数据（`segment_infos`），按段落 pid 对应 `ParagraphBlock.paragraphId`。
+  final List<ZhihuSegmentInfo> segmentInfos;
+
+  /// 服务端 `allow_segment_interaction`（0/1）开关。
+  final bool allowSegmentInteraction;
 
   ZhihuContentDetail copyWith({
     VoteState? voteState,
@@ -313,6 +472,8 @@ class ZhihuContentDetail {
       images: images,
       videoUrl: videoUrl,
       topics: topics,
+      segmentInfos: segmentInfos,
+      allowSegmentInteraction: allowSegmentInteraction,
     );
   }
 }

@@ -221,6 +221,7 @@ class _BifuAppState extends State<BifuApp> {
     final configured = settings.accentColor;
     final style = settings.activeColorStyle;
     final backdrop = storedImageExists(settings.backgroundImagePath);
+    final m3Glass = settings.m3GlassConfig;
     final imageMonetActive = _imageMonetActive(settings);
     if (!imageMonetActive && configured == accentHueCycle) {
       return _cycleTheme(
@@ -231,6 +232,7 @@ class _BifuAppState extends State<BifuApp> {
         contrastLevel: contrastLevel.value,
         pureBlack: pureBlack,
         backdrop: backdrop,
+        m3Glass: m3Glass,
       );
     }
     Color? exactAccent;
@@ -250,8 +252,11 @@ class _BifuAppState extends State<BifuApp> {
     }
     // 字号与字重由 PrismApp 的独立作用域驱动，不放进 ThemeData 缓存键，
     // 避免调节滑块时触发全屏 ThemeCrossFade 截屏过渡。
+    final glassKey = uiStyle == UiStyle.material3 && backdrop
+        ? '-${m3Glass.mode.indexValue}-${(m3Glass.opacity * 100).round()}'
+        : '';
     final key =
-        '${brightness.name}-${uiStyle.index}-$argb-${style.index}-${contrastLevel.index}-${pureBlack ? 1 : 0}-${backdrop ? 1 : 0}-${exactAccent?.toARGB32() ?? 0}';
+        '${brightness.name}-${uiStyle.index}-$argb-${style.index}-${contrastLevel.index}-${pureBlack ? 1 : 0}-${backdrop ? 1 : 0}-${exactAccent?.toARGB32() ?? 0}$glassKey';
     if (_themes.length > 16) _themes.clear();
     return _themes.putIfAbsent(
       key,
@@ -264,6 +269,7 @@ class _BifuAppState extends State<BifuApp> {
         pureBlack: pureBlack,
         exactAccent: exactAccent,
         backdrop: backdrop,
+        m3Glass: m3Glass,
       ),
     );
   }
@@ -277,9 +283,13 @@ class _BifuAppState extends State<BifuApp> {
     double contrastLevel = 0.0,
     bool pureBlack = false,
     bool backdrop = false,
+    M3GlassConfig m3Glass = M3GlassConfig.subtle,
   }) {
+    final glassKey = uiStyle == UiStyle.material3 && backdrop
+        ? '-${m3Glass.mode.indexValue}-${(m3Glass.opacity * 100).round()}'
+        : '';
     final key =
-        '${brightness.name}-${uiStyle.index}-${style.index}-${contrastLevel.toStringAsFixed(1)}-${pureBlack ? 1 : 0}-${backdrop ? 1 : 0}';
+        '${brightness.name}-${uiStyle.index}-${style.index}-${contrastLevel.toStringAsFixed(1)}-${pureBlack ? 1 : 0}-${backdrop ? 1 : 0}$glassKey';
     final cached = _cycleThemes[key];
     if (cached != null && cached.step == step) return cached.theme;
     final theme = bifuTheme(
@@ -290,6 +300,7 @@ class _BifuAppState extends State<BifuApp> {
       contrastLevel: contrastLevel,
       pureBlack: pureBlack,
       backdrop: backdrop,
+      m3Glass: m3Glass,
     );
     if (_cycleThemes.length > 8) _cycleThemes.clear();
     _cycleThemes[key] = (step: step, theme: theme);
@@ -334,6 +345,9 @@ class _BifuAppState extends State<BifuApp> {
               darkTheme: _themeFor(Brightness.dark),
               themeMode: themeMode,
               uiStyle: settings.uiStyle,
+              m3Glass: settings.m3GlassConfig,
+              m3DockLayout: settings.m3DockLayout,
+              hasBackdrop: storedImageExists(settings.backgroundImagePath),
               pureBlack: settings.pureBlack,
               contrastLevel: settings.contrastLevel,
               // 色相循环每 600ms 换一次主题：这时不能让主题过渡把上一帧截图

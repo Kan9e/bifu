@@ -11,9 +11,11 @@ import 'package:provider/provider.dart';
 
 import '../../core/html_ast.dart';
 import '../../core/html_to_markdown.dart';
+import '../../core/segment_selection.dart';
 import '../../data/account_store.dart';
 import '../../data/filter_engine.dart';
 import '../../data/font_scale.dart';
+import '../../data/image_disk_cache.dart';
 import '../../data/models.dart';
 import '../../data/native_channels.dart';
 import '../../data/repo.dart';
@@ -90,6 +92,7 @@ class _ArticlePageState extends State<ArticlePage> {
   bool _dockMerged = false;
 
   ZhihuContentDetail? _detail;
+  String _selectedText = '';
   ParsedRichContent _parsed = const ParsedRichContent(blocks: [], imageUrls: []);
   bool _loading = true;
   String? _error;
@@ -782,6 +785,190 @@ class _ArticlePageState extends State<ArticlePage> {
         '${stripHtmlText(detail.contentHtml)}\n\n原文：${detail.shareUrl}';
   }
 
+  /// 正文选区菜单：在系统「复制 / 全选」之外追加「评论」（划线评论）。
+  Widget _buildSelectionMenu(
+    BuildContext context,
+    SelectableRegionState state,
+  ) {
+    final items = <ContextMenuButtonItem>[
+      ...state.contextMenuButtonItems,
+    ];
+    final detail = _detail;
+    final selected = _selectedText.trim();
+    if (detail != null &&
+        detail.type != ZhihuItemType.daily &&
+        detail.type != ZhihuItemType.question &&
+        selected.isNotEmpty) {
+      items.add(
+        ContextMenuButtonItem(
+          type: ContextMenuButtonType.custom,
+          label: '评论',
+          onPressed: () {
+            final text = _selectedText;
+            ContextMenuController.removeAny();
+            state.hideToolbar();
+            _selectedText = '';
+            unawaited(_openSegmentForSelection(text));
+          },
+        ),
+      );
+    }
+    return TextSelectionMenu(
+      owner: state.context,
+      anchors: state.contextMenuAnchors,
+      buttonItems: items,
+    );
+  }
+
+  /// 用当前选区发起一条新的划线评论：选中文字 → 评论 → 发布后由服务端创建划线。
+  Future<void> _openSegmentForSelection(String raw) async {
+    final detail = _detail;
+    if (detail == null) return;
+    if (!context.read<AccountStore>().isLoggedIn) {
+      showBifuToast(context, '请先登录后发表划线评论');
+      return;
+    }
+    if (!detail.allowSegmentInteraction) {
+      showBifuToast(context, '该内容暂不支持划线评论');
+      return;
+    }
+    final target = resolveSegmentTarget(
+      raw,
+      serverSegments: detail.segmentInfos,
+      parsed: _parsed,
+    );
+    if (target == null) {
+      showBifuToast(context, '请在同一段落内选择文字后再划线评论');
+      return;
+    }
+    await openSegmentComments(
+      context,
+      contentType: detail.type,
+      contentId: detail.id,
+      segment: target,
+    );
+    if (!mounted) return;
+    await _refreshDetailQuietly();
+  }
+
+  /// 点击正文里已存在的划线：打开该片段的划线评论。
+  Future<void> _openSegmentMark(
+    ZhihuSegmentInfo info,
+    ZhihuSegmentMark mark,
+  ) async {
+    final detail = _detail;
+    if (detail == null) return;
+    if (mark.segmentId.isEmpty) {
+      showBifuToast(context, '这条划线暂不支持查看评论');
+      return;
+    }
+    final start = mark.startIndex.clamp(0, info.text.length);
+    final end = mark.endIndex.clamp(start, info.text.length);
+    await openSegmentComments(
+      context,
+      contentType: detail.type,
+      contentId: detail.id,
+      segment: ZhihuSegmentTarget(
+        segmentId: mark.segmentId,
+        content: start < end
+            ? info.text.substring(start, end)
+            : info.text,
+        paragraphId: info.pid,
+        startOffset: mark.startIndex,
+        endOffset: mark.endIndex,
+        isLike: mark.isLike,
+        likeCount: mark.likeCount,
+        commentCount: mark.commentCount,
+      ),
+      totalCount: mark.commentCount,
+    );
+    if (!mounted) return;
+    await _refreshDetailQuietly();
+  }
+
+  /// 不打断阅读的静默刷新：划线点赞 / 发表段评后更新高亮与计数。
+  Future<void> _refreshDetailQuietly() async {
+    final detail = _detail;
+    if (detail == null) return;
+    try {
+      final repo = context.read<ZhihuRepo>();
+      final ZhihuContentDetail fresh;
+      if (detail.type == ZhihuItemType.article) {
+        fresh = await repo.fetchArticleDetail(detail.id);
+      } else if (detail.type == ZhihuItemType.pin) {
+        fresh = await repo.fetchPinDetail(detail.id);
+      } else if (detail.type == ZhihuItemType.answer) {
+        fresh = await repo.fetchAnswerDetail(detail.id);
+      } else {
+        return;
+      }
+      if (!mounted || _detail?.id != detail.id) return;
+      final parsed = parseZhihuHtml(fresh.contentHtml);
+      _detailCache[fresh.id] = fresh;
+      _parsedCache[fresh.id] = parsed;
+      setState(() {
+        _detail = fresh;
+        _parsed = parsed;
+      });
+    } on Object {
+      // 静默刷新失败不打断当前阅读，下次进入或下拉时自然更新。
+    }
+  }
+
+  /// Issue #2：把正文（Markdown）与文中图片一起交给系统分享面板，选择 Obsidian 即可导入。
+  Future<void> _shareToObsidian(ZhihuContentDetail detail) async {
+    final md = htmlToMarkdown(
+      detail.contentHtml,
+      title: detail.title,
+      author: detail.author.name,
+      sourceUrl: detail.shareUrl,
+    );
+    final text = md.isNotEmpty ? md : _copyTextOf(detail);
+    final urls = _parsed.imageUrls.take(20).toList();
+    final images = <Uint8List>[];
+    final names = <String>[];
+    if (urls.isNotEmpty && mounted) {
+      showBifuToast(context, '正在准备 ${urls.length} 张图片…');
+    }
+    for (var i = 0; i < urls.length; i++) {
+      try {
+        final bytes = await ImageDiskCache.load(
+          urls[i],
+          headers: zhihuImageHeaders,
+        );
+        if (bytes.isEmpty) continue;
+        images.add(Uint8List.fromList(bytes));
+        names.add('bifu_${detail.id}_${i + 1}.${_imageExtOf(urls[i])}');
+      } on Object {
+        // 单张图片下载失败不影响其余内容分享
+      }
+    }
+    if (!mounted) return;
+    final ok = await NativeChannels.shareContent(
+      text,
+      images: images,
+      names: names,
+      subject: detail.title,
+    );
+    if (!mounted) return;
+    if (!ok) {
+      showBifuToast(context, '当前环境不支持分享', level: BannerLevel.warning);
+    } else if (images.isNotEmpty) {
+      showBifuToast(
+        context,
+        '已附上 ${images.length} 张图片 · 在分享面板中选择 Obsidian 即可导入',
+      );
+    }
+  }
+
+  static String _imageExtOf(String url) {
+    final lower = url.toLowerCase();
+    if (lower.contains('.png')) return 'png';
+    if (lower.contains('.gif')) return 'gif';
+    if (lower.contains('.webp')) return 'webp';
+    return 'jpg';
+  }
+
   Future<void> _showTocSheet(ZhihuContentDetail detail) async {
     final parsed = _parsed;
     final entries = extractTocEntries(parsed);
@@ -827,6 +1014,10 @@ class _ArticlePageState extends State<ArticlePage> {
         if (tocEntries.isNotEmpty)
           BifuChoice(value: 'toc', label: '文章目录（${tocEntries.length} 节）'),
         const BifuChoice(value: 'share', label: '分享链接'),
+        const BifuChoice(
+          value: 'share_obsidian',
+          label: '分享到 Obsidian（文字 + 图片）',
+        ),
         const BifuChoice(value: 'copy_md', label: '导出 / 复制 Markdown'),
         const BifuChoice(value: 'share_md', label: '系统分享 Markdown 正文'),
         const BifuChoice(value: 'browser', label: '在系统浏览器打开'),
@@ -856,6 +1047,8 @@ class _ArticlePageState extends State<ArticlePage> {
           '${detail.title}\n${detail.shareUrl}',
           subject: detail.title,
         );
+      case 'share_obsidian':
+        await _shareToObsidian(detail);
       case 'copy_md':
         final md = htmlToMarkdown(
           detail.contentHtml,
@@ -1007,8 +1200,10 @@ class _ArticlePageState extends State<ArticlePage> {
       child: IgnorePointer(
         key: _dockKey,
         ignoring: hideBottomBar,
-        child: AnimatedSlide(
-          offset: hideBottomBar ? const Offset(0, 1.4) : Offset.zero,
+        // 滑出隐藏后自动 Offstage，把内部 BackdropFilter 从合成树撤除，零隐藏期 GPU 开销。
+        child: BifuSlideHidden(
+          hidden: hideBottomBar,
+          offset: const Offset(0, 1.4),
           duration: context.motionDuration(const Duration(milliseconds: 260)),
           curve: Curves.easeOutCubic,
           child: AnimatedOpacity(
@@ -1021,29 +1216,53 @@ class _ArticlePageState extends State<ArticlePage> {
               heightFactor: 1,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 460),
-                child: Container(
-                  key: const ValueKey('answer-dock-bar'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: ShapeDecoration(
-                    color: dockBg,
-                    shadows: dockShadows(scheme),
-                    shape: styleShape(
-                      context,
-                      AppCorner.full,
-                      isFull: true,
-                      side: dockSide,
-                    ),
-                  ),
-                  child: _buildActionRow(
-                    context,
-                    detail,
-                    effectiveCommentCount: effectiveCommentCount,
-                    canGoNext: canGoNext,
-                  ),
-                ),
+                child: isM3 && context.isM3GlassOn
+                    ? M3GlassSurface(
+                        key: const ValueKey('answer-dock-bar'),
+                        tier: M3GlassTier.chrome,
+                        baseColor: scheme.surfaceContainerHigh,
+                        baseAlpha: 0.76,
+                        baseSigma: 18.0,
+                        borderRadius: BorderRadius.circular(M3Corner.full),
+                        borderEdges: M3GlassBorderEdges.all,
+                        grouped: true,
+                        elevation: 6,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: _buildActionRow(
+                            context,
+                            detail,
+                            effectiveCommentCount: effectiveCommentCount,
+                            canGoNext: canGoNext,
+                          ),
+                        ),
+                      )
+                    : Container(
+                        key: const ValueKey('answer-dock-bar'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: ShapeDecoration(
+                          color: dockBg,
+                          shadows: dockShadows(scheme),
+                          shape: styleShape(
+                            context,
+                            AppCorner.full,
+                            isFull: true,
+                            side: dockSide,
+                          ),
+                        ),
+                        child: _buildActionRow(
+                          context,
+                          detail,
+                          effectiveCommentCount: effectiveCommentCount,
+                          canGoNext: canGoNext,
+                        ),
+                      ),
               ),
             ),
           ),
@@ -1069,11 +1288,22 @@ class _ArticlePageState extends State<ArticlePage> {
     ]);
 
     final isM3 = context.isM3;
-    final cardBg = isM3
+    final immersive = context.select<BifuSettings, bool>(
+      (s) => s.immersiveReading,
+    );
+    final rawCardBg = isM3
         ? scheme.surfaceContainerLow
         : SurfaceLevel.card.colorOf(scheme);
-    final cardSide = isM3 && cardBg.a < 0.999
-        ? BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.25))
+    // 长文阅读卡片守住最小可读不透明度（0.80），沉浸阅读下保持实底。
+    final cardBg = isM3 && rawCardBg.a < 0.999
+        ? rawCardBg.withValues(
+            alpha: immersive
+                ? 1.0
+                : (rawCardBg.a < 0.80 ? 0.80 : rawCardBg.a),
+          )
+        : rawCardBg;
+    final cardSide = isM3
+        ? m3ReadingBorderSide(context, fill: cardBg)
         : BorderSide.none;
 
     return Padding(
@@ -1180,23 +1410,29 @@ class _ArticlePageState extends State<ArticlePage> {
                   ),
                   const SizedBox(height: 16),
                   // 正文 AST 渲染
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    // 双击正文：赞 / 开评论（只限正文区域，不干扰卡片底部操作行）。
-                    onDoubleTap: _onDoubleTapContent,
-                    // 长按正文直接进复制面板。
-                    onLongPress: () => showBifuCopyDialog(
-                      context,
-                      _copyTextOf(detail),
-                    ),
-                    child: RichContentView(
-                      content: _parsed,
-                      onLinkTap: (url) => openZhihuUrl(context, url),
-                      onImageTap: (urls, idx) =>
-                          openImageViewer(context, urls, idx),
-                      onImageLongPress: (url) =>
-                          openImageViewer(context, [url], 0),
-                      onVideoTap: (block) => _openVideo(detail, block),
+                  SelectionArea(
+                    onSelectionChanged: (selected) {
+                      _selectedText = selected?.plainText ?? '';
+                    },
+                    contextMenuBuilder: _buildSelectionMenu,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      // 双击正文：赞 / 开评论（只限正文区域，不干扰卡片底部操作行）。
+                      onDoubleTap: _onDoubleTapContent,
+                      child: RichContentView(
+                        content: _parsed,
+                        onLinkTap: (url) => openZhihuUrl(context, url),
+                        onImageTap: (urls, idx) =>
+                            openImageViewer(context, urls, idx),
+                        onImageLongPress: (url) =>
+                            openImageViewer(context, [url], 0),
+                        onVideoTap: (block) => _openVideo(detail, block),
+                        segmentInfos: detail.segmentInfos,
+                        // 已有划线的点赞 / 评论属于阅读能力，不因
+                        // allow_segment_interaction=0（禁止新建划线）而从界面消失。
+                        onSegmentTap: _openSegmentMark,
+                        preferParagraphTap: true,
+                      ),
                     ),
                   ),
                   if (detail.images.isNotEmpty) ...[

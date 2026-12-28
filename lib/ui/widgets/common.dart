@@ -387,24 +387,59 @@ Future<T?> showBifuChoices<T>(
 }
 
 class BifuBlurBar extends StatelessWidget {
-  const BifuBlurBar({super.key, required this.child, this.scrolledUnder});
+  const BifuBlurBar({
+    super.key,
+    required this.child,
+    this.scrolledUnder,
+    this.isBottomBar = false,
+  });
 
   final Widget child;
 
   /// 为空时自动读取 [ScrolledUnderScope.of]；自定义折叠头页面可显式传入。
   final bool? scrolledUnder;
 
+  /// 底部栏（输入栏 / 工具栏）走顶边描边与更高不透明度，不随 scrolledUnder 退化为全透明。
+  final bool isBottomBar;
+
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     if (context.isM3) {
-      final under = scrolledUnder ?? ScrolledUnderScope.of(context);
+      final hasBackdrop = context.hasBackdrop;
+      final under =
+          isBottomBar || (scrolledUnder ?? ScrolledUnderScope.of(context));
+      if (context.isM3GlassOn) {
+        return M3GlassSurface(
+          tier: M3GlassTier.chrome,
+          baseColor: under ? scheme.surfaceContainer : scheme.surface,
+          baseAlpha: isBottomBar
+              ? 0.76
+              : (under ? 0.74 : (hasBackdrop ? 0.60 : null)),
+          baseSigma: isBottomBar
+              ? 18.0
+              : (under ? 16.0 : (hasBackdrop ? 10.0 : 0.0)),
+          active: isBottomBar || under || hasBackdrop,
+          borderEdges: isBottomBar
+              ? M3GlassBorderEdges.top
+              : M3GlassBorderEdges.bottom,
+          enableSheen: false,
+          child: child,
+        );
+      }
       final target = under ? scheme.surfaceContainer : scheme.surface;
       final side = under && target.a < 0.999
           ? Border(
-              bottom: BorderSide(
-                color: scheme.outlineVariant.withValues(alpha: 0.25),
-              ),
+              top: isBottomBar
+                  ? BorderSide(
+                      color: scheme.outlineVariant.withValues(alpha: 0.25),
+                    )
+                  : BorderSide.none,
+              bottom: !isBottomBar
+                  ? BorderSide(
+                      color: scheme.outlineVariant.withValues(alpha: 0.25),
+                    )
+                  : BorderSide.none,
             )
           : null;
       return AnimatedContainer(
@@ -871,8 +906,8 @@ class BifuCard extends StatelessWidget {
     final effectiveRadius = isM3 && radius == AppCorner.lg
         ? M3Corner.md
         : radius;
-    final side = isM3 && bg.a < 0.999
-        ? BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.25))
+    final side = isM3
+        ? m3ReadingBorderSide(context, fill: bg)
         : BorderSide.none;
     final shape = styleShape(context, effectiveRadius, side: side);
     final padded = SurfaceScope(
@@ -1164,12 +1199,13 @@ class _M3SegmentedRowFrameState extends State<_M3SegmentedRowFrame> {
 
   @override
   Widget build(BuildContext context) {
+    final side = m3ReadingBorderSide(context, fill: widget.color);
     final shape = m3SegmentedRowShape(
       context,
       index: widget.index,
       count: widget.count,
       pressed: _pressed,
-    );
+    ).copyWith(side: side);
     return Listener(
       onPointerDown: (_) => _setPressed(true),
       onPointerUp: (_) => _setPressed(false),

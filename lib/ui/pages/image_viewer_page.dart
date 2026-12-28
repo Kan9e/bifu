@@ -187,6 +187,53 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     }
   }
 
+  /// Issue #2：把当前图片 / 全部图片以附件形式交给系统分享面板，
+  /// 接收方选择 Obsidian 后会导入 vault 的附件目录。
+  Future<void> _shareToObsidian({required bool all}) async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      final indexes = all
+          ? [for (var i = 0; i < widget.urls.length; i++) i]
+          : [_index];
+      final images = <Uint8List>[];
+      final names = <String>[];
+      for (final i in indexes) {
+        try {
+          final bytes = await _loadBytes(i);
+          images.add(Uint8List.fromList(bytes));
+          names.add(
+            'bifu_${DateTime.now().millisecondsSinceEpoch}_$i.${_extForUrl(widget.urls[i])}',
+          );
+        } on Object {
+          // 单张失败不影响其他图片分享
+        }
+      }
+      if (images.isEmpty) {
+        if (mounted) {
+          showBifuToast(context, '图片加载失败，无法分享', level: BannerLevel.error);
+        }
+        return;
+      }
+      final ok = await NativeChannels.shareImages(
+        images,
+        names: names,
+        subject: 'Bifu 图片',
+      );
+      if (!mounted) return;
+      if (!ok) {
+        showBifuToast(context, '当前环境不支持分享图片', level: BannerLevel.warning);
+      } else if (images.length > 1) {
+        showBifuToast(
+          context,
+          '已附上 ${images.length} 张图片 · 在分享面板中选择 Obsidian 即可导入',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
   Future<void> _showActions() async {
     final choice = await showBifuChoices<String>(
       context,
@@ -199,6 +246,12 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
             label: '保存全部（${widget.urls.length} 张）',
           ),
         const BifuChoice(value: 'share', label: '系统分享图片'),
+        const BifuChoice(value: 'obsidian', label: '分享到 Obsidian（当前图片）'),
+        if (widget.urls.length > 1)
+          BifuChoice(
+            value: 'obsidian_all',
+            label: '分享到 Obsidian（全部 ${widget.urls.length} 张）',
+          ),
         const BifuChoice(value: 'copy', label: '复制图片链接'),
       ],
     );
@@ -210,6 +263,10 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
         await _saveAll();
       case 'share':
         await _shareCurrent();
+      case 'obsidian':
+        await _shareToObsidian(all: false);
+      case 'obsidian_all':
+        await _shareToObsidian(all: true);
       case 'copy':
         await Clipboard.setData(ClipboardData(text: widget.urls[_index]));
         if (mounted) showBifuToast(context, '已复制图片链接');
@@ -225,236 +282,254 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     final scale = (1.0 - dismissProgress * 0.16).clamp(0.84, 1.0);
     final sizeText = _sizes[_index] != null ? _formatBytes(_sizes[_index]!) : '';
 
-    return ColoredBox(
-      color: Color.fromRGBO(0, 0, 0, bgAlpha),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: GestureDetector(
-              onVerticalDragUpdate: _isZoomed
-                  ? null
-                  : (details) {
-                      setState(() {
-                        _dragDy = math.max(-60, _dragDy + details.delta.dy);
-                      });
-                    },
-              onVerticalDragEnd: _isZoomed
-                  ? null
-                  : (details) {
-                      final velocity = details.velocity.pixelsPerSecond.dy;
-                      if (_dragDy > 110 || velocity > 700) {
-                        Navigator.of(context).maybePop();
-                      } else {
-                        setState(() => _dragDy = 0);
-                      }
-                    },
-              onVerticalDragCancel: () => setState(() => _dragDy = 0),
-              child: Transform.translate(
-                offset: Offset(0, _dragDy),
-                child: Transform.scale(
-                  scale: scale,
-                  child: PageView.builder(
-                    controller: _pageController,
-                    physics: _isZoomed
-                        ? const NeverScrollableScrollPhysics()
-                        : null,
-                    itemCount: widget.urls.length,
-                    onPageChanged: (i) {
-                      _transform.value = Matrix4.identity();
-                      setState(() {
-                        _index = i;
-                        _isZoomed = false;
-                        _dragDy = 0;
-                      });
-                    },
-                    itemBuilder: (context, i) {
-                      final url = widget.urls[i];
-                      return GestureDetector(
-                        onLongPress: _showActions,
-                        onDoubleTapDown: (d) =>
-                            _doubleTapPosition = d.localPosition,
-                        onDoubleTap: _handleDoubleTap,
-                        child: InteractiveViewer(
-                          transformationController:
-                              i == _index ? _transform : null,
-                          minScale: 1.0,
-                          maxScale: 4.0,
-                          child: Center(
-                            child: Hero(
-                              tag: 'img:$url',
-                              child: Image(
-                                image: BifuNetworkImage(
-                                  url,
-                                  headers: zhihuImageHeaders,
-                                ),
-                                fit: BoxFit.contain,
-                                loadingBuilder: (context, child, progress) {
-                                  if (progress == null) return child;
-                                  final expected =
-                                      progress.expectedTotalBytes;
-                                  final loaded = progress.cumulativeBytesLoaded;
-                                  final ratio = expected != null && expected > 0
-                                      ? (loaded / expected).clamp(0.0, 1.0)
-                                      : null;
-                                  if (expected != null &&
-                                      expected > 0 &&
-                                      _sizes[i] != expected) {
-                                    WidgetsBinding.instance
-                                        .addPostFrameCallback((_) {
-                                          if (mounted) {
-                                            setState(
-                                              () => _sizes[i] = expected,
-                                            );
-                                          }
-                                        });
-                                  }
-                                  return Center(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const ActivityIndicator(
-                                          size: 26,
-                                          color: Color(0xFFFFFFFF),
-                                        ),
-                                        if (ratio != null) ...[
-                                          const SizedBox(height: 10),
-                                          Text(
-                                            '${(ratio * 100).round()}%  ${_formatBytes(loaded)} / ${_formatBytes(expected!)}',
-                                            style: const TextStyle(
-                                              color: Color(0xCCFFFFFF),
-                                              fontSize: 12.5,
-                                            ),
+    // 本页是独立全屏路由，根上没有 Scaffold / PrismScaffold 提供
+    // DefaultTextStyle；不显式指定的话，所有 Text 会继承 WidgetsApp 的
+    // 黄色双下划线 48px 回退样式。这里给出应用排版体系里的正文样式。
+    final viewerTextStyle = AppTextStyle.body
+        .of(context)
+        .copyWith(
+          color: const Color(0xFFFFFFFF),
+          decoration: TextDecoration.none,
+        );
+
+    return DefaultTextStyle(
+      style: viewerTextStyle,
+      child: ColoredBox(
+        color: Color.fromRGBO(0, 0, 0, bgAlpha),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onVerticalDragUpdate: _isZoomed
+                    ? null
+                    : (details) {
+                        setState(() {
+                          _dragDy = math.max(-60, _dragDy + details.delta.dy);
+                        });
+                      },
+                onVerticalDragEnd: _isZoomed
+                    ? null
+                    : (details) {
+                        final velocity = details.velocity.pixelsPerSecond.dy;
+                        if (_dragDy > 110 || velocity > 700) {
+                          Navigator.of(context).maybePop();
+                        } else {
+                          setState(() => _dragDy = 0);
+                        }
+                      },
+                onVerticalDragCancel: () => setState(() => _dragDy = 0),
+                child: Transform.translate(
+                  offset: Offset(0, _dragDy),
+                  child: Transform.scale(
+                    scale: scale,
+                    child: PageView.builder(
+                      controller: _pageController,
+                      physics: _isZoomed
+                          ? const NeverScrollableScrollPhysics()
+                          : null,
+                      itemCount: widget.urls.length,
+                      onPageChanged: (i) {
+                        _transform.value = Matrix4.identity();
+                        setState(() {
+                          _index = i;
+                          _isZoomed = false;
+                          _dragDy = 0;
+                        });
+                      },
+                      itemBuilder: (context, i) {
+                        final url = widget.urls[i];
+                        return GestureDetector(
+                          onLongPress: _showActions,
+                          onDoubleTapDown: (d) =>
+                              _doubleTapPosition = d.localPosition,
+                          onDoubleTap: _handleDoubleTap,
+                          child: InteractiveViewer(
+                            transformationController: i == _index
+                                ? _transform
+                                : null,
+                            minScale: 1.0,
+                            maxScale: 4.0,
+                            child: Center(
+                              child: Hero(
+                                tag: 'img:$url',
+                                child: Image(
+                                  image: BifuNetworkImage(
+                                    url,
+                                    headers: zhihuImageHeaders,
+                                  ),
+                                  fit: BoxFit.contain,
+                                  loadingBuilder: (context, child, progress) {
+                                    if (progress == null) return child;
+                                    final expected =
+                                        progress.expectedTotalBytes;
+                                    final loaded =
+                                        progress.cumulativeBytesLoaded;
+                                    final ratio =
+                                        expected != null && expected > 0
+                                        ? (loaded / expected).clamp(0.0, 1.0)
+                                        : null;
+                                    if (expected != null &&
+                                        expected > 0 &&
+                                        _sizes[i] != expected) {
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                            if (mounted) {
+                                              setState(
+                                                () => _sizes[i] = expected,
+                                              );
+                                            }
+                                          });
+                                    }
+                                    return Center(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const ActivityIndicator(
+                                            size: 26,
+                                            color: Color(0xFFFFFFFF),
                                           ),
+                                          if (ratio != null) ...[
+                                            const SizedBox(height: 10),
+                                            Text(
+                                              '${(ratio * 100).round()}%  ${_formatBytes(loaded)} / ${_formatBytes(expected!)}',
+                                              style: const TextStyle(
+                                                color: Color(0xCCFFFFFF),
+                                                fontSize: 12.5,
+                                              ),
+                                            ),
+                                          ],
                                         ],
-                                      ],
-                                    ),
-                                  );
-                                },
+                                      ),
+                                    );
+                                  },
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          Positioned(
-            left: 8,
-            right: 8,
-            top: top + 6,
-            child: Opacity(
-              opacity: (1.0 - dismissProgress * 1.4).clamp(0.0, 1.0),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    tooltip: '返回',
-                    icon: const GlyphIcon(
-                      Glyphs.chevronBack,
-                      size: 24,
-                      color: Color(0xFFFFFFFF),
-                    ),
-                  ),
-                  const Spacer(),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${_index + 1} / ${widget.urls.length}',
-                        style: const TextStyle(
-                          color: Color(0xFFFFFFFF),
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (sizeText.isNotEmpty)
-                        Text(
-                          sizeText,
-                          style: const TextStyle(
-                            color: Color(0xB3FFFFFF),
-                            fontSize: 11,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: _sharing ? null : _shareCurrent,
-                    tooltip: '分享图片',
-                    icon: _sharing
-                        ? const ActivityIndicator(
-                            size: 18,
-                            color: Color(0xFFFFFFFF),
-                          )
-                        : const GlyphIcon(
-                            BifuGlyphs.share,
-                            size: 20,
-                            color: Color(0xFFFFFFFF),
-                          ),
-                  ),
-                  IconButton(
-                    onPressed: (_saving || _batchSaving) ? null : _saveCurrent,
-                    tooltip: '保存图片',
-                    icon: _saving
-                        ? const ActivityIndicator(
-                            size: 18,
-                            color: Color(0xFFFFFFFF),
-                          )
-                        : const GlyphIcon(
-                            BifuGlyphs.download,
-                            size: 21,
-                            color: Color(0xFFFFFFFF),
-                          ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (widget.urls.length > 1)
             Positioned(
-              right: 16,
-              bottom: bottom + 18,
+              left: 8,
+              right: 8,
+              top: top + 6,
               child: Opacity(
                 opacity: (1.0 - dismissProgress * 1.4).clamp(0.0, 1.0),
-                child: BifuTapSurface(
-                  pill: true,
-                  fill: const Color(0x99000000),
-                  onPressed: _batchSaving ? null : _saveAll,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      tooltip: '返回',
+                      icon: const GlyphIcon(
+                        Glyphs.chevronBack,
+                        size: 24,
+                        color: Color(0xFFFFFFFF),
+                      ),
                     ),
-                    child: Row(
+                    const Spacer(),
+                    Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (_batchSaving) ...[
-                          const ActivityIndicator(
-                            size: 14,
-                            color: Color(0xFFFFFFFF),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
                         Text(
-                          _batchSaving
-                              ? '保存中 $_batchDone/$_batchTotal'
-                              : '保存全部',
+                          '${_index + 1} / ${widget.urls.length}',
                           style: const TextStyle(
                             color: Color(0xFFFFFFFF),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
+                        if (sizeText.isNotEmpty)
+                          Text(
+                            sizeText,
+                            style: const TextStyle(
+                              color: Color(0xB3FFFFFF),
+                              fontSize: 11,
+                            ),
+                          ),
                       ],
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: _sharing ? null : _shareCurrent,
+                      tooltip: '分享图片',
+                      icon: _sharing
+                          ? const ActivityIndicator(
+                              size: 18,
+                              color: Color(0xFFFFFFFF),
+                            )
+                          : const GlyphIcon(
+                              BifuGlyphs.share,
+                              size: 20,
+                              color: Color(0xFFFFFFFF),
+                            ),
+                    ),
+                    IconButton(
+                      onPressed: (_saving || _batchSaving)
+                          ? null
+                          : _saveCurrent,
+                      tooltip: '保存图片',
+                      icon: _saving
+                          ? const ActivityIndicator(
+                              size: 18,
+                              color: Color(0xFFFFFFFF),
+                            )
+                          : const GlyphIcon(
+                              BifuGlyphs.download,
+                              size: 21,
+                              color: Color(0xFFFFFFFF),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (widget.urls.length > 1)
+              Positioned(
+                right: 16,
+                bottom: bottom + 18,
+                child: Opacity(
+                  opacity: (1.0 - dismissProgress * 1.4).clamp(0.0, 1.0),
+                  child: BifuTapSurface(
+                    pill: true,
+                    fill: const Color(0x99000000),
+                    onPressed: _batchSaving ? null : _saveAll,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_batchSaving) ...[
+                            const ActivityIndicator(
+                              size: 14,
+                              color: Color(0xFFFFFFFF),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Text(
+                            _batchSaving
+                                ? '保存中 $_batchDone/$_batchTotal'
+                                : '保存全部',
+                            style: const TextStyle(
+                              color: Color(0xFFFFFFFF),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

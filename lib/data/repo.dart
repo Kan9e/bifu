@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../core/html_ast.dart';
+import '../core/segment_selection.dart';
 import '../core/zhihu_editor.dart';
 import '../core/zhihu_emojis.dart';
 import '../core/zhihu_links.dart';
@@ -50,12 +51,13 @@ class ZhihuRepo {
       'relationship.voting,relationship.is_thanked,relationship.is_favorited,'
       'author.badge_v2,author.headline,author.is_following,author.follower_count,'
       'question.title,question.detail,question.answer_count,question.follower_count,'
-      'question.relationship.is_following,question.topics,ip_info';
+      'question.relationship.is_following,question.topics,ip_info,'
+      'segment_infos,allow_segment_interaction';
 
   static const _articleInclude =
       'content,voteup_count,comment_count,created,updated,voting,is_favorited,'
       'author.badge_v2,author.headline,author.is_following,author.follower_count,'
-      'topics,ip_info';
+      'topics,ip_info,segment_infos,allow_segment_interaction';
 
   static const _questionInclude =
       'detail,excerpt,answer_count,follower_count,comment_count,created,updated_time,'
@@ -547,6 +549,8 @@ class ZhihuRepo {
       ipInfo: (map['ip_info'] ?? '').toString(),
       shareUrl: 'https://www.zhihu.com/question/$qid/answer/$answerId',
       topics: topics,
+      segmentInfos: _parseSegmentInfos(map),
+      allowSegmentInteraction: _allowsSegmentInteraction(map),
     );
   }
 
@@ -577,7 +581,22 @@ class ZhihuRepo {
       ipInfo: (map['ip_info'] ?? '').toString(),
       shareUrl: 'https://zhuanlan.zhihu.com/p/$articleId',
       topics: _parseTopicTuples(map['topics']),
+      segmentInfos: _parseSegmentInfos(map),
+      allowSegmentInteraction: _allowsSegmentInteraction(map),
     );
+  }
+
+  /// 正文划线数据；老接口不一定下发，缺失时按空列表处理。
+  static List<ZhihuSegmentInfo> _parseSegmentInfos(Map<String, dynamic> map) {
+    return parseSegmentInfos(map['segment_infos']);
+  }
+
+  /// `allow_segment_interaction` 可能是 0/1 或 bool，缺失时按允许处理，
+  /// 由服务端做最终校验（老内容可能没有该字段）。
+  static bool _allowsSegmentInteraction(Map<String, dynamic> map) {
+    final raw = map['allow_segment_interaction'];
+    if (raw == null) return true;
+    return raw == true || raw == 1 || raw == '1' || raw == 'true';
   }
 
   static int _extractMyAnswerId(Map<String, dynamic> relationship) {
@@ -928,6 +947,8 @@ class ZhihuRepo {
       voteState: map['is_liked'] == true ? VoteState.up : VoteState.neutral,
       images: images,
       shareUrl: 'https://www.zhihu.com/pin/$pinId',
+      segmentInfos: _parseSegmentInfos(map),
+      allowSegmentInteraction: _allowsSegmentInteraction(map),
     );
   }
 
@@ -937,6 +958,7 @@ class ZhihuRepo {
     required int contentId,
     String orderBy = 'score',
     String? nextUrl,
+    String? segmentId,
   }) async {
     final seg = switch (contentType) {
       ZhihuItemType.article => 'articles',
@@ -944,9 +966,14 @@ class ZhihuRepo {
       ZhihuItemType.question => 'questions',
       _ => 'answers',
     };
+    final hasSegment = segmentId != null && segmentId.isNotEmpty;
     final url =
         nextUrl ??
-        'https://www.zhihu.com/api/v4/comment_v5/$seg/$contentId/root_comment?order_by=$orderBy&limit=20';
+        (hasSegment
+            ? 'https://www.zhihu.com/api/v4/comment_v5/$seg/$contentId/segment/root_comment'
+                  '?segment_id=${Uri.encodeQueryComponent(segmentId)}'
+                  '&order_by=$orderBy&limit=20'
+            : 'https://www.zhihu.com/api/v4/comment_v5/$seg/$contentId/root_comment?order_by=$orderBy&limit=20');
     final resp = await client.get(url);
     final map = await _decodeMapAsync(resp, '加载评论');
     final list = ((map['data'] as List?) ?? const [])
@@ -993,6 +1020,7 @@ class ZhihuRepo {
     required int contentId,
     required String content,
     String? replyCommentId,
+    ZhihuSegmentTarget? segment,
   }) async {
     final seg = switch (contentType) {
       ZhihuItemType.article => 'articles',
@@ -1000,21 +1028,131 @@ class ZhihuRepo {
       ZhihuItemType.question => 'questions',
       _ => 'answers',
     };
+    // 划线（段评）走独立的 segment/comment 写接口，且正文位置必须放进请求体，
+    // 不能像普通评论一样只带 content。
+    final url = segment == null
+        ? 'https://www.zhihu.com/api/v4/comment_v5/$seg/$contentId/comment'
+        : 'https://www.zhihu.com/api/v4/comment_v5/$seg/$contentId/segment/comment';
     final resp = await client.post(
-      'https://www.zhihu.com/api/v4/comment_v5/$seg/$contentId/comment',
+      url,
       contentType: 'application/json',
-      data: jsonEncode({
-        'content': content,
-        'comment_id': replyCommentId ?? '',
-        'extra_params': '',
-        'has_img': false,
-        'selected_settings': const [],
-        'sticker_type': null,
-        'unfriendly_check': 'strict',
-      }),
+      data: segment == null
+          ? jsonEncode({
+              'content': content,
+              'comment_id': replyCommentId ?? '',
+              'extra_params': '',
+              'has_img': false,
+              'selected_settings': const [],
+              'sticker_type': null,
+              'unfriendly_check': 'strict',
+            })
+          : jsonEncode({
+              'content': '<p>${_escapeHtmlText(content)}</p>',
+              if (replyCommentId != null && replyCommentId.isNotEmpty)
+                'reply_comment_id': replyCommentId,
+              'segment': {
+                'content': segment.content,
+                'position': {
+                  'start': {
+                    'offset': segment.startOffset,
+                    'paragraph_id': segment.paragraphId,
+                  },
+                  'end': {
+                    'offset': segment.endOffset,
+                    'paragraph_id': segment.paragraphId,
+                  },
+                },
+              },
+            }),
     );
     final map = await _decodeMapAsync(resp, '发送评论');
     return ZhihuComment.fromJson(map);
+  }
+
+  static String _escapeHtmlText(String value) => value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+
+  /// 给正文里的一段划线点赞 / 取消点赞（知乎 `segment_reaction` 接口）。
+  ///
+  /// 新划线还没有 `seg_id`，点赞请求只带正文与位置，由服务端返回 `payload.segId`。
+  Future<ZhihuSegmentMark> toggleSegmentReaction({
+    required ZhihuItemType contentType,
+    required int contentId,
+    required ZhihuSegmentTarget target,
+    required bool like,
+  }) async {
+    final seg = switch (contentType) {
+      ZhihuItemType.article => 'articles',
+      ZhihuItemType.pin => 'pins',
+      ZhihuItemType.question => 'questions',
+      _ => 'answers',
+    };
+    final url =
+        'https://www.zhihu.com/api/v4/reaction/$seg/$contentId/segment_reaction';
+    if (!like) {
+      final resp = await client.request(
+        'DELETE',
+        url,
+        contentType: 'application/json',
+        data: jsonEncode({'seg_ids': target.segmentId}),
+      );
+      if ((resp.statusCode ?? 500) >= 400) {
+        await _decodeMapAsync(resp, '取消划线点赞');
+      }
+      final remaining = target.segmentId
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      return ZhihuSegmentMark(
+        startIndex: target.startOffset,
+        endIndex: target.endOffset,
+        segIds: remaining,
+        isLike: false,
+        likeCount: (target.likeCount - 1).clamp(0, 1 << 30),
+        commentCount: target.commentCount,
+      );
+    }
+    final resp = await client.post(
+      url,
+      contentType: 'application/json',
+      data: jsonEncode({
+        if (target.segmentId.isNotEmpty) 'seg_id': target.segmentId,
+        'content': target.content,
+        'position': {
+          'start': {
+            'paragraph_id': target.paragraphId,
+            'offset': target.startOffset,
+          },
+          'end': {
+            'paragraph_id': target.paragraphId,
+            'offset': target.endOffset,
+          },
+        },
+      }),
+    );
+    final map = await _decodeMapAsync(resp, '点赞划线');
+    final payload = jsonMap(map['payload']);
+    final rawIds = payload['segId'] ?? payload['seg_id'];
+    final ids = <String>[];
+    if (rawIds != null) {
+      for (final id in rawIds.toString().split(',')) {
+        final s = id.trim();
+        if (s.isNotEmpty) ids.add(s);
+      }
+    }
+    return ZhihuSegmentMark(
+      startIndex: target.startOffset,
+      endIndex: target.endOffset,
+      segIds: ids.isEmpty ? target.segmentId.split(',').where((e) => e.isNotEmpty).toList() : ids,
+      isLike: true,
+      likeCount: target.likeCount + 1,
+      commentCount: target.commentCount,
+    );
   }
 
   /// 单条评论详情（用于通知跳楼定位评论本体及其所属一级评论）。

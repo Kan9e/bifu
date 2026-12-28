@@ -120,6 +120,7 @@ ThemeData bifuTheme({
   bool pureBlack = false,
   Color? exactAccent,
   bool backdrop = false,
+  M3GlassConfig m3Glass = M3GlassConfig.subtle,
 }) {
   final isM3 = uiStyle == UiStyle.material3;
   var scheme = seededColorScheme(
@@ -140,7 +141,12 @@ ThemeData bifuTheme({
     );
   }
   if (backdrop) {
-    scheme = _withBackdropSurfaces(scheme, isM3: isM3);
+    scheme = _withBackdropSurfaces(
+      scheme,
+      isM3: isM3,
+      m3Glass: m3Glass,
+      pureBlack: pureBlack,
+    );
   }
   return ThemeData(
     colorScheme: scheme,
@@ -158,22 +164,18 @@ ThemeData bifuTheme({
 
 /// 背景图模式下的半透明表面：
 /// - Prism：页 < 卡片 < 浮层依次更实，文字对比度不靠纯色硬撑；
-/// - M3 Expressive：纯半透明 5 阶 Tonal 色阶（72%–92%），不叠加组件级模糊。
-ColorScheme _withBackdropSurfaces(ColorScheme scheme, {bool isM3 = false}) {
+/// - M3 Expressive：委托 [m3BackdropColorScheme] 按轻雾/沉浸/关闭与对比度联动计算。
+ColorScheme _withBackdropSurfaces(
+  ColorScheme scheme, {
+  bool isM3 = false,
+  M3GlassConfig m3Glass = M3GlassConfig.subtle,
+  bool pureBlack = false,
+}) {
+  if (isM3) {
+    return m3BackdropColorScheme(scheme, glass: m3Glass, pureBlack: pureBlack);
+  }
   Color a(Color color, double alpha) =>
       color.withValues(alpha: (color.a * alpha).clamp(0.0, 1.0));
-  if (isM3) {
-    return scheme.copyWith(
-      surface: a(scheme.surface, 0.72),
-      surfaceDim: a(scheme.surfaceDim, 0.70),
-      surfaceBright: a(scheme.surfaceBright, 0.88),
-      surfaceContainerLowest: a(scheme.surfaceContainerLowest, 0.66),
-      surfaceContainerLow: a(scheme.surfaceContainerLow, 0.74),
-      surfaceContainer: a(scheme.surfaceContainer, 0.80),
-      surfaceContainerHigh: a(scheme.surfaceContainerHigh, 0.88),
-      surfaceContainerHighest: a(scheme.surfaceContainerHighest, 0.92),
-    );
-  }
   return scheme.copyWith(
     surface: a(scheme.surface, 0.70),
     surfaceDim: a(scheme.surfaceDim, 0.68),

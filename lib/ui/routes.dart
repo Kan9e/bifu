@@ -11,8 +11,11 @@ import '../data/native_channels.dart';
 import '../data/network_trace.dart';
 import '../data/repo.dart';
 import 'nav.dart';
+import 'pages/about_page.dart';
+import 'pages/accounts_page.dart';
 import 'pages/article_page.dart';
 import 'pages/background_settings_page.dart';
+import 'pages/blocklist_page.dart';
 import 'pages/comment_page.dart';
 import 'pages/discover_page.dart';
 import 'pages/dock_glass_settings_page.dart';
@@ -25,8 +28,15 @@ import 'pages/notice_center_page.dart';
 import 'pages/onboarding_page.dart';
 import 'pages/people_page.dart';
 import 'pages/question_page.dart';
+import 'pages/settings_browse_page.dart';
+import 'pages/settings_comment_page.dart';
+import 'pages/settings_data_page.dart';
+import 'pages/settings_interaction_page.dart';
+import 'pages/settings_layout_page.dart';
+import 'pages/settings_notice_page.dart';
 import 'pages/settings_palette_page.dart';
 import 'pages/settings_page.dart';
+import 'pages/settings_update_page.dart';
 import 'pages/ui_style_settings_page.dart';
 import 'pages/video_page.dart';
 import 'pages/web_page.dart';
@@ -39,11 +49,38 @@ Future<bool?> openLogin(BuildContext context) =>
 Future<void> openSettings(BuildContext context) =>
     pushPage<void>(context, const SettingsPage());
 
+Future<void> openSettingsLayout(BuildContext context) =>
+    pushPage<void>(context, const SettingsLayoutPage());
+
+Future<void> openSettingsBrowse(BuildContext context) =>
+    pushPage<void>(context, const SettingsBrowsePage());
+
+Future<void> openSettingsComment(BuildContext context) =>
+    pushPage<void>(context, const SettingsCommentPage());
+
+Future<void> openSettingsInteraction(BuildContext context) =>
+    pushPage<void>(context, const SettingsInteractionPage());
+
+Future<void> openSettingsNotice(BuildContext context) =>
+    pushPage<void>(context, const SettingsNoticePage());
+
+Future<void> openSettingsData(BuildContext context) =>
+    pushPage<void>(context, const SettingsDataPage());
+
+Future<void> openSettingsUpdate(BuildContext context) =>
+    pushPage<void>(context, const SettingsUpdatePage());
+
+Future<void> openAbout(BuildContext context) =>
+    pushPage<void>(context, const AboutPage());
+
 Future<void> openUiStyleSettings(BuildContext context) =>
     pushPage<void>(context, const UiStyleSettingsPage());
 
-Future<void> openV2Onboarding(BuildContext context) =>
-    pushPage<void>(context, const OnboardingPage(isModal: true), dragBack: false);
+Future<void> openV2Onboarding(BuildContext context) => pushPage<void>(
+  context,
+  const OnboardingPage(isModal: true),
+  dragBack: false,
+);
 
 Future<void> openFontSettings(BuildContext context) =>
     pushPage<void>(context, const FontSettingsPage());
@@ -197,6 +234,26 @@ Future<void> openComments(
     anchorCommentId: anchorCommentId,
   ),
   selection: 'comments:${contentType.name}:$contentId',
+);
+
+/// 打开「划线评论」：已存在的划线按 segmentId 拉取段评，
+/// 新选中的片段没有 segmentId，直接进入输入框，发送时由服务端创建划线。
+Future<void> openSegmentComments(
+  BuildContext context, {
+  required ZhihuItemType contentType,
+  required int contentId,
+  required ZhihuSegmentTarget segment,
+  int totalCount = 0,
+}) => openDetail<void>(
+  context,
+  CommentPage(
+    contentType: contentType,
+    contentId: contentId,
+    totalCount: totalCount,
+    segment: segment,
+  ),
+  selection:
+      'segmentComments:${contentType.name}:$contentId:${segment.paragraphId}:${segment.startOffset}:${segment.endOffset}',
 );
 
 Future<void> openChildComments(
