@@ -5,9 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// 已经发出去过的最高构建号。
 ///
 /// Android 安装器只认 versionCode：新包的 code 比已安装的小，就当成降级安装
-/// 直接拒掉。发版后记得把本版的构建号写进来（2.0.0+20 已发布，
-/// 当前开发版为 2.1.0+21；发版后把这里更新为 21）。
-const int highestShippedBuildNumber = 20;
+/// 直接拒掉。发版后记得把本版的构建号写进来（2.1.0+21 已发布，
+/// 当前开发版为 2.1.1+22；发版后把这里更新为 22）。
+const int highestShippedBuildNumber = 21;
 
 RegExp _versionLine = RegExp(
   r'^version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)\s*$',

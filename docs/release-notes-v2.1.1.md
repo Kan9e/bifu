@@ -1,4 +1,9 @@
-## Bifu v2.1.0
+## Bifu v2.1.1
+
+### 本次修复
+- **Android 安装包 versionCode 按 ABI 编码**：arm64 = **2022**、x86_64 = **4022**，高于 2.0.0 的 2020 / 4020，不会再被 Android 安装器判为降级
+- **修复应用内更新 SHA-256 校验不一致**：2.1.0 曾在同一 Release 下载 URL 下替换过 APK，客户端缓存的旧摘要 / 旧分片与新文件对不上；本版改用新的版本号与下载 URL，彻底避开旧缓存
+- 应用内显示的版本常量同步为 **2.1.1（build 22）**
 
 ### 设置层级重构（按「设置层级重构与极简图标重绘方案」）
 - 一级设置页瘦身为 **顶部账号卡 + 4 个分组 + 13 个入口**，每行带动态状态副标题，彻底移除一级页的嵌入式预览卡与滑杆
@@ -23,16 +28,17 @@
 - **查看器两条黄色下划线**：图片、视频查看器根节点缺少默认文字样式，文字继承了 PrismUI 的 48px 红色等宽 + 双黄下划线回退样式；已为查看器提供正确的基础文字样式
 - **正文公式无法显示**：知乎公式为 SVG，原解析只认 `alt`/`data-formula`，缺少时被当普通图片解码失败；现从 `equation?tex=` 的 `src` 兜底提取 TeX，并新增纯 Dart LaTeX 可读化渲染（`\frac`、上下标、`\sqrt`、矩阵等）
 - `SelectionArea` 内正文链接与已有划线的点击分派改为段落级命中，修复选区手势抢走 `TextSpan` 点击的问题
-- 更新构建号守护测试，记录 2.0.0+20 已发布
+- 更新构建号守护测试，记录已发布构建号
 
 ### 其他
-- 版本号升级到 **2.1.0（build 21）**
+- 版本号升级到 **2.1.1（build 22）**
+- iOS IPA 流水线改用 `macos-26` runner（Xcode 26 / Swift 6.2），避免 `macos-15` 容量紧张长期排队
 - 设置层级路径与特性矩阵同步更新：`AGENTS.md`、`docs/平板布局适配方案.md`、`docs/三项目特性同步方案.md`
 
 ---
 
-**安装**：真机下载 `bifu-2.1.0-arm64.apk`；雷电等 PC 模拟器下载 `bifu-2.1.0-x86_64.apk`。安装包使用标准 debug keystore 签名，覆盖安装无需卸载；更换签名需先卸载旧包。Android `versionCode` 按 ABI 编码（arm64 = **2021**，x86_64 = **4021**），保证高于 2.0.0 的 2020 / 4020，不会被系统判为降级。iOS 未签名 IPA 由 GitHub Actions 自动追加，需自签安装（AltStore / Sideloadly / TrollStore 等）。
+**安装**：真机下载 `bifu-2.1.1-arm64.apk`；雷电等 PC 模拟器下载 `bifu-2.1.1-x86_64.apk`。安装包使用标准 debug keystore 签名，覆盖安装无需卸载；更换签名需先卸载旧包。Android `versionCode` 按 ABI 编码（arm64 = **2022**，x86_64 = **4022**），保证高于 2.0.0 的 2020 / 4020，不会被系统判为降级。iOS 未签名 IPA 由 GitHub Actions 自动追加，需自签安装（AltStore / Sideloadly / TrollStore 等）。
 
 **SHA-256**
-- `bifu-2.1.0-arm64.apk` — `af38d956fbd3ec67ccd3b377c54e28526e0f88cf50060cf8d5eb6d83308b2ef5`
-- `bifu-2.1.0-x86_64.apk` — `b951e4fd7928e0dd2167273f03001b86fbda54cbc02930c9064393874149fa54`
+- `bifu-2.1.1-arm64.apk` — `c7542f9894bff6372b554b0d37e759f9476cbef95c88c0f230442b9abb1665c0`
+- `bifu-2.1.1-x86_64.apk` — `bcc31fd15c9f51a43b817a12e3f349fcf4b42560fb1b590f50bbda0a26fdd3e6`
