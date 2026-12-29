@@ -18,5 +18,6 @@ import UIKit
     BifuMediaSaver().register(with: messenger)
     BifuBrowser.shared.register(with: messenger)
     BifuShare().register(with: messenger)
+    BifuImageTiler().register(with: messenger)
   }
 }

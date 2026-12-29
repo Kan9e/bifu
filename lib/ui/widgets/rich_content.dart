@@ -14,7 +14,7 @@ import '../../data/settings.dart';
 import '../font_tuning.dart';
 import 'common.dart';
 import 'glyphs.dart';
-import 'press_scale.dart';
+import 'image_origin.dart';
 import 'remote_image.dart';
 
 /// 知乎长文 HTML AST 原生渲染器（惰性 Sliver / Column 均支持）。
@@ -380,6 +380,13 @@ class RichContentView extends StatelessWidget {
 
   Widget _buildImageBlock(BuildContext context, ImageBlock img) {
     final idx = content.imageUrls.indexOf(img.originalUrl);
+    if (img.width != null &&
+        img.height != null &&
+        img.width! > 0 &&
+        img.height! > 0) {
+      ImageDimensionHint.record(img.originalUrl, img.width!, img.height!);
+      ImageDimensionHint.record(img.url, img.width!, img.height!);
+    }
     final aspect = img.aspectRatio?.clamp(0.45, 3.0);
     // 超长截屏（高 > 宽 * 3）收窄解码宽度至 480，防止单张 RGBA 位图冲垮 ImageCache。
     final isLongImage =
@@ -432,12 +439,12 @@ class RichContentView extends StatelessWidget {
                   onLongPress: onImageLongPress == null
                       ? null
                       : () => onImageLongPress!(img.originalUrl),
-                  child: Hero(
-                    tag: 'img:${img.originalUrl}',
-                    // 正文图片同样只长按缩放，滑动阅读时碰到不再闪一下。
-                    child: PressScale(
-                      scale: 0.97,
-                      longPressOnly: true,
+                  child: ImageOriginAnchor(
+                    tag: bifuImageHeroTag(img.originalUrl),
+                    cornerRadius: 12,
+                    fit: BoxFit.cover,
+                    child: ImagePressFeedback(
+                      cornerRadius: 12,
                       child: child,
                     ),
                   ),

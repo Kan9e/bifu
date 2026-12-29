@@ -128,6 +128,22 @@ abstract final class ImageDiskCache {
   static String _fileName(String url) =>
       sha256.convert(utf8.encode(url)).toString();
 
+  /// 返回已落盘的图片缓存文件（供超长图原生分块解码器按路径切片读取）。
+  static Future<File?> cachedFileOf(String url) async {
+    final dir = _dir;
+    if (dir == null || url.trim().isEmpty) return null;
+    for (final candidate in <String>{url, normalizeZhihuImageUrl(url)}) {
+      if (candidate.isEmpty) continue;
+      final file = File(p.join(dir.path, _fileName(candidate)));
+      try {
+        if (await file.exists()) return file;
+      } on Object {
+        // 继续尝试下一个候选地址。
+      }
+    }
+    return null;
+  }
+
   static Future<Uint8List> load(
     String url, {
     Map<String, String>? headers,

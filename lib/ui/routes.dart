@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/html_ast.dart';
 import '../core/zhihu_links.dart';
 import '../data/account_store.dart';
 import '../data/filter_engine.dart';
@@ -21,6 +22,7 @@ import 'pages/discover_page.dart';
 import 'pages/dock_glass_settings_page.dart';
 import 'pages/font_settings_page.dart';
 import 'pages/image_viewer_page.dart';
+import 'pages/long_image_page.dart';
 import 'pages/library_pages.dart';
 import 'pages/login_page.dart';
 import 'pages/my_activity_pages.dart';
@@ -278,11 +280,32 @@ Future<void> openChildComments(
 Future<void> openImageViewer(
   BuildContext context,
   List<String> urls,
-  int index,
-) => pushPage<void>(
+  int index, {
+  List<String> thumbUrls = const [],
+  List<String> tags = const [],
+  List<Size?> dimensions = const [],
+  double sourceCornerRadius = 12.0,
+}) {
+  if (urls.isEmpty) return Future<void>.value();
+  return Navigator.of(context).push<void>(
+    ImageViewerRoute(
+      urls: urls,
+      initialIndex: index.clamp(0, urls.length - 1),
+      thumbUrls: thumbUrls,
+      tags: tags,
+      dimensions: dimensions,
+      sourceCornerRadius: sourceCornerRadius,
+    ),
+  );
+}
+
+Future<void> openLongImage(
+  BuildContext context,
+  ZhihuContentDetail detail, {
+  ParsedRichContent? parsed,
+}) => pushPage<void>(
   context,
-  ImageViewerPage(urls: urls, initialIndex: index),
-  capped: false,
+  LongImagePage(detail: detail, parsed: parsed),
 );
 
 Future<void> openWebPage(

@@ -17,6 +17,7 @@ import '../font_tuning.dart';
 import '../routes.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/image_origin.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/rich_content.dart';
 
@@ -625,12 +626,20 @@ class _WriteAnswerPageState extends State<WriteAnswerPage> {
                 separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, idx) => GestureDetector(
                   onTap: () => openImageViewer(context, urls, idx),
-                  child: RemoteImage(
-                    url: urls[idx],
-                    width: 64,
-                    height: 64,
-                    maxCacheWidth: 256,
-                    radius: BorderRadius.circular(10),
+                  child: ImageOriginAnchor(
+                    tag: bifuImageHeroTag(urls[idx]),
+                    cornerRadius: 10,
+                    fit: BoxFit.cover,
+                    child: ImagePressFeedback(
+                      cornerRadius: 10,
+                      child: RemoteImage(
+                        url: urls[idx],
+                        width: 64,
+                        height: 64,
+                        maxCacheWidth: 256,
+                        radius: BorderRadius.circular(10),
+                      ),
+                    ),
                   ),
                 ),
               ),

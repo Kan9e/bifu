@@ -28,6 +28,7 @@ import '../widgets/comment_tile.dart';
 import '../widgets/common.dart';
 import '../widgets/copy_dialog.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/image_origin.dart';
 import '../widgets/press_scale.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/rich_content.dart';
@@ -1013,6 +1014,7 @@ class _ArticlePageState extends State<ArticlePage> {
           const BifuChoice(value: 'comments', label: '查看全部评论'),
         if (tocEntries.isNotEmpty)
           BifuChoice(value: 'toc', label: '文章目录（${tocEntries.length} 节）'),
+        const BifuChoice(value: 'long_image', label: '生成长图'),
         const BifuChoice(value: 'share', label: '分享链接'),
         const BifuChoice(
           value: 'share_obsidian',
@@ -1042,6 +1044,8 @@ class _ArticlePageState extends State<ArticlePage> {
         unawaited(_openAllComments());
       case 'toc':
         await _showTocSheet(detail);
+      case 'long_image':
+        await openLongImage(context, detail, parsed: _parsed);
       case 'share':
         await NativeChannels.shareText(
           '${detail.title}\n${detail.shareUrl}',
@@ -1445,12 +1449,20 @@ class _ArticlePageState extends State<ArticlePage> {
                           GestureDetector(
                             onTap: () =>
                                 openImageViewer(context, detail.images, i),
-                            child: RemoteImage(
-                              url: detail.images[i],
-                              width: 108,
-                              height: 108,
-                              maxCacheWidth: 360,
-                              radius: BorderRadius.circular(10),
+                            child: ImageOriginAnchor(
+                              tag: bifuImageHeroTag(detail.images[i]),
+                              cornerRadius: 10,
+                              fit: BoxFit.cover,
+                              child: ImagePressFeedback(
+                                cornerRadius: 10,
+                                child: RemoteImage(
+                                  url: detail.images[i],
+                                  width: 108,
+                                  height: 108,
+                                  maxCacheWidth: 360,
+                                  radius: BorderRadius.circular(10),
+                                ),
+                              ),
                             ),
                           ),
                       ],

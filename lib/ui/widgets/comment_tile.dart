@@ -16,6 +16,7 @@ import '../font_tuning.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'glyphs.dart';
+import 'image_origin.dart';
 import 'press_scale.dart';
 import 'remote_image.dart';
 
@@ -1318,16 +1319,27 @@ class _CommentMediaThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = _computeSize();
+    if (media.width > 0 && media.height > 0) {
+      ImageDimensionHint.record(media.url, media.width, media.height);
+    }
     return GestureDetector(
       onTap: onTap,
-      child: RemoteImage(
-        url: media.url,
-        width: size.width,
-        height: size.height,
+      child: ImageOriginAnchor(
+        tag: bifuImageHeroTag(media.url),
+        cornerRadius: 10,
         fit: media.isSticker ? BoxFit.contain : BoxFit.cover,
-        radius: BorderRadius.circular(10),
-        resizeCache: !media.isSticker,
-        transparentPlaceholder: media.isSticker,
+        child: ImagePressFeedback(
+          cornerRadius: 10,
+          child: RemoteImage(
+            url: media.url,
+            width: size.width,
+            height: size.height,
+            fit: media.isSticker ? BoxFit.contain : BoxFit.cover,
+            radius: BorderRadius.circular(10),
+            resizeCache: !media.isSticker,
+            transparentPlaceholder: media.isSticker,
+          ),
+        ),
       ),
     );
   }

@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import 'image_origin.dart';
+
 /// 按压缩小的触感容器（复用 Hobo L1 懒分配优化：进 90ms / 出 140ms，只动 transform）。
 ///
 /// - 静止态不分配 [AnimationController] 与 [Ticker]，零空闲控制器开销；
@@ -122,6 +124,7 @@ class _PressScaleState extends State<PressScale>
 
   void _onDown(PointerDownEvent event) {
     if (!_active || _pointer != null) return;
+    if (ImagePressClaim.isClaimed(event.pointer)) return;
     final scroll = Scrollable.maybeOf(context)?.position;
     _pointer = event.pointer;
     _origin = event.position;

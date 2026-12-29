@@ -10,6 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -28,6 +31,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 
@@ -348,6 +352,29 @@ class MainActivity : FlutterActivity() {
                 result.error("player_failed", t.message, null)
             }
         }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bifu/image_tiler")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "probeSize" -> {
+                        val path = call.argument<String>("path").orEmpty()
+                        result.success(probeImageSize(path))
+                    }
+                    "decodeRegion" -> {
+                        val path = call.argument<String>("path").orEmpty()
+                        val left = call.argument<Number>("left")?.toInt() ?: 0
+                        val top = call.argument<Number>("top")?.toInt() ?: 0
+                        val width = call.argument<Number>("width")?.toInt() ?: 0
+                        val height = call.argument<Number>("height")?.toInt() ?: 0
+                        val targetWidth = call.argument<Number>("targetWidth")?.toInt() ?: 1080
+                        Thread {
+                            val bytes = decodeImageRegionPng(path, left, top, width, height, targetWidth)
+                            runOnUiThread { result.success(bytes) }
+                        }.start()
+                    }
+                    else -> result.notImplemented()
+                }
+            }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, networkChannel)
             .setMethodCallHandler { call, result ->
@@ -901,5 +928,54 @@ class MainActivity : FlutterActivity() {
             rects.add(Rect(width - stripWidth, top, width, top + rectHeight))
         }
         decor.systemGestureExclusionRects = rects
+    }
+
+    // ---- 超长图分块解码（bifu/image_tiler） ----
+
+    private fun probeImageSize(path: String): Map<String, Int>? {
+        val file = File(path)
+        if (!file.isFile) return null
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, opts)
+        if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+        return mapOf("width" to opts.outWidth, "height" to opts.outHeight)
+    }
+
+    private fun decodeImageRegionPng(
+        path: String,
+        left: Int,
+        top: Int,
+        width: Int,
+        height: Int,
+        targetWidth: Int,
+    ): ByteArray? {
+        if (width <= 0 || height <= 0 || !File(path).isFile) return null
+        var decoder: BitmapRegionDecoder? = null
+        return try {
+            decoder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                BitmapRegionDecoder.newInstance(path)
+            } else {
+                @Suppress("DEPRECATION")
+                BitmapRegionDecoder.newInstance(path, false)
+            }
+            val sample = if (targetWidth > 0 && width > targetWidth) {
+                var s = 1
+                while (width / (s * 2) >= targetWidth) s *= 2
+                s
+            } else {
+                1
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val rect = Rect(left, top, left + width, top + height)
+            val bitmap = decoder.decodeRegion(rect, opts) ?: return null
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
+            bitmap.recycle()
+            out.toByteArray()
+        } catch (_: Throwable) {
+            null
+        } finally {
+            decoder?.recycle()
+        }
     }
 }
