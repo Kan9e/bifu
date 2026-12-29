@@ -24,9 +24,8 @@ env:
 jobs:
   build:
     name: Build unsigned IPA
-    # macos-26（GA，macos-latest 当前也指向它）自带 Xcode 26.x / Swift 6.2；
-    # 旧的 macos-15 镜像默认仍是 Xcode 16.4，且近期容量紧张长期排队。
-    runs-on: macos-26
+    # Use the Intel runner pool with Xcode 26 while ARM runners are congested.
+    runs-on: macos-15-intel
     timeout-minutes: 90
 
     steps:
