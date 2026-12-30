@@ -15,6 +15,7 @@ env:
 
 jobs:
   link:
+    if: ${{ !startsWith(github.event.head_commit.message, '[reuse-pikokit]') }}
     # PikoKit Release 全量静态链接存活老年代峰值约 6.5 GiB：使用 14 GiB 内存的 macos-15-intel，
     # 配合 JDK 21 默认 G1GC 为进程内 Gradle/K2Native 分配 11 GiB 堆。
     runs-on: macos-15-intel
@@ -178,6 +179,10 @@ jobs:
     # 使用 Apple Silicon `xcode-27` runner（Xcode 27.1 / iOS 27.1 SDK，适配 iPhone Duo 展开全屏，见 #79），
     # 直接消费上一阶段编好的 PikoKit.framework 与 compose-resources，在数分钟内完成宿主编译与 IPA 归档。
     needs: [link]
+    if: ${{ !cancelled() && (needs.link.result == 'success' || (needs.link.result == 'skipped' && startsWith(github.event.head_commit.message, '[reuse-pikokit]'))) }}
+    permissions:
+      contents: read
+      actions: read
     runs-on: xcode-27
     timeout-minutes: 30
     env:
@@ -211,7 +216,17 @@ jobs:
           xcodebuild -version
           echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
 
+      - name: Reuse the verified 1.8.3 framework from the completed link job
+        if: needs.link.result == 'skipped'
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52711275732
+          name: pikokit-prelinked-52711275732-1
+          path: ${{ runner.temp }}
+
       - name: Download prelinked PikoKit bundle
+        if: needs.link.result == 'success'
         uses: actions/download-artifact@v8
         with:
           name: pikokit-prelinked-${{ github.run_id }}-${{ github.run_attempt }}
@@ -230,7 +245,7 @@ jobs:
           command -v xcodegen >/dev/null || brew install xcodegen
           (cd iosApp && xcodegen generate && ls -d Piko.xcodeproj)
 
-          SDK_NAME="$(cd iosApp && xcodebuild -project Piko.xcodeproj -scheme Piko -configuration "$CONFIGURATION_NAME" -destination "generic/platform=iOS" -showBuildSettings | awk -F ' = ' '$1 ~ /^[[:space:]]*SDK_NAME$/ {print $2; exit}')"
+          SDK_NAME="$(cd iosApp && xcodebuild -project Piko.xcodeproj -scheme Piko -configuration "$CONFIGURATION_NAME" -destination "generic/platform=iOS" -showBuildSettings | awk -F ' = ' '$1 ~ /^[[:space:]]*SDK_NAME$/ && !found {print $2; found=1}')"
           test -n "$SDK_NAME"
           echo "Resolved Xcode SDK_NAME=$SDK_NAME"
 
