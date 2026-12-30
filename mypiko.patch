@@ -1,0 +1,313 @@
+diff --git a/iosApp/Piko/Info.plist b/iosApp/Piko/Info.plist
+index 5379c2a..264a6d5 100644
+--- a/iosApp/Piko/Info.plist
++++ b/iosApp/Piko/Info.plist
+@@ -5,7 +5,7 @@
+ 	<key>CFBundleDevelopmentRegion</key>
+ 	<string>zh_CN</string>
+ 	<key>CFBundleDisplayName</key>
+-	<string>Piko</string>
++	<string>MyPiko</string>
+ 	<key>CFBundleExecutable</key>
+ 	<string>$(EXECUTABLE_NAME)</string>
+ 	<key>CFBundleIdentifier</key>
+diff --git a/iosApp/project.yml b/iosApp/project.yml
+index e62abc0..b97fb25 100644
+--- a/iosApp/project.yml
++++ b/iosApp/project.yml
+@@ -50,7 +50,7 @@ targets:
+         INFOPLIST_FILE: Piko/Info.plist
+         # Kotlin 框架由下面的构建脚本产出到这个目录，名字见 ui/build.gradle.kts 的 baseName
+         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../ui/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+-        OTHER_LDFLAGS: "$(inherited) -framework PikoKit -lsqlite3"
++        OTHER_LDFLAGS: "$(inherited) -framework PikoKit -lsqlite3 -lz"
+         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+         TARGETED_DEVICE_FAMILY: "1,2"
+         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+diff --git a/shared/src/commonMain/kotlin/dev/piko/data/auth/PikoUserPreferences.kt b/shared/src/commonMain/kotlin/dev/piko/data/auth/PikoUserPreferences.kt
+index 85b7f49..789e734 100644
+--- a/shared/src/commonMain/kotlin/dev/piko/data/auth/PikoUserPreferences.kt
++++ b/shared/src/commonMain/kotlin/dev/piko/data/auth/PikoUserPreferences.kt
+@@ -204,6 +204,10 @@ interface PikoUserPreferences {
+     val autoCleanNamesFlow: Flow<Boolean>
+     suspend fun setAutoCleanNamesEnabled(enabled: Boolean)
+ 
++    /** 只保存在本机，禁止其他客户端通过设置同步开启快照迁移。 */
++    val gzipVaultSnapshotsFlow: Flow<Boolean> get() = kotlinx.coroutines.flow.flowOf(false)
++    suspend fun setGzipVaultSnapshots(enabled: Boolean) = Unit
++
+     /** 把部分设置同步到网盘根目录的 .piko 文件夹，换设备登录时带过去，默认开。见 PikoSettingsSync。 */
+     val settingsSyncFlow: Flow<Boolean>
+     suspend fun setSettingsSyncEnabled(enabled: Boolean)
+diff --git a/shared/src/commonMain/kotlin/dev/piko/shared/data/VaultSourceOrganizer.kt b/shared/src/commonMain/kotlin/dev/piko/shared/data/VaultSourceOrganizer.kt
+index ee97950..138826f 100644
+--- a/shared/src/commonMain/kotlin/dev/piko/shared/data/VaultSourceOrganizer.kt
++++ b/shared/src/commonMain/kotlin/dev/piko/shared/data/VaultSourceOrganizer.kt
+@@ -1,5 +1,7 @@
+ package dev.piko.shared.data
+ 
++import dev.piko.shared.util.putIfAbsentCompat
++
+ import dev.piko.shared.i18n.tr
+ import dev.piko.shared.work.PikoDurableStore
+ import io.github.nihildigit.pikpak.shareIdFromUrl
+@@ -130,7 +132,7 @@ object VaultSourceOrganizer {
+                 if (norm == null) {
+                     directUnsourcedCounts[folderId] = (directUnsourcedCounts[folderId] ?: 0) + cnt
+                 } else {
+-                    sourceInfoByKey.putIfAbsent(norm.key, norm)
++                    sourceInfoByKey.putIfAbsentCompat(norm.key, norm)
+                     val m = directNormCounts.getOrPut(folderId) { LinkedHashMap() }
+                     m[norm.key] = (m[norm.key] ?: 0) + cnt
+                 }
+@@ -145,7 +147,7 @@ object VaultSourceOrganizer {
+             childFoldersByParent[parentFolderId].orEmpty().forEach { q.addLast(it to 1) }
+             while (q.isNotEmpty()) {
+                 val (f, d) = q.removeFirst()
+-                if (depthByNodeId.putIfAbsent(f.nodeId, d) != null) continue
++                if (depthByNodeId.putIfAbsentCompat(f.nodeId, d) != null) continue
+                 orderedByDepthDesc += f
+                 childFoldersByParent[VirtualVaultLocation.of(f.nodeId)].orEmpty().forEach { q.addLast(it to d + 1) }
+             }
+diff --git a/shared/src/commonMain/kotlin/dev/piko/shared/library/BangumiMetadataProvider.kt b/shared/src/commonMain/kotlin/dev/piko/shared/library/BangumiMetadataProvider.kt
+index 5b156b6..aadb45d 100644
+--- a/shared/src/commonMain/kotlin/dev/piko/shared/library/BangumiMetadataProvider.kt
++++ b/shared/src/commonMain/kotlin/dev/piko/shared/library/BangumiMetadataProvider.kt
+@@ -1,5 +1,7 @@
+ package dev.piko.shared.library
+ 
++import dev.piko.shared.util.putIfAbsentCompat
++
+ import dev.piko.shared.data.runSuspendCatching
+ import io.ktor.client.HttpClient
+ import io.ktor.client.plugins.expectSuccess
+@@ -92,7 +94,7 @@ class BangumiMetadataProvider(
+             val res = searchV0(kw, subjectTypes)
+             if (res.isSuccess) {
+                 for (cand in res.getOrNull().orEmpty()) {
+-                    merged.putIfAbsent(cand.canonicalKey, cand)
++                    merged.putIfAbsentCompat(cand.canonicalKey, cand)
+                 }
+             } else if (lastFailure == null) {
+                 lastFailure = res
+diff --git a/shared/src/commonMain/kotlin/dev/piko/shared/library/LibraryProjection.kt b/shared/src/commonMain/kotlin/dev/piko/shared/library/LibraryProjection.kt
+index d8125b9..3b93bf2 100644
+--- a/shared/src/commonMain/kotlin/dev/piko/shared/library/LibraryProjection.kt
++++ b/shared/src/commonMain/kotlin/dev/piko/shared/library/LibraryProjection.kt
+@@ -1,5 +1,7 @@
+ package dev.piko.shared.library
+ 
++import dev.piko.shared.util.putIfAbsentCompat
++
+ import kotlinx.serialization.Serializable
+ 
+ /**
+@@ -337,7 +339,7 @@ fun projectLibrary(
+         val bucket = canonicalUnitsByWork.getOrPut(canonicalWorkKey) { LinkedHashMap() }
+         for (unit in unitList) {
+             val normalizedUnit = if (unit.workKey == canonicalWorkKey) unit else unit.copy(workKey = canonicalWorkKey)
+-            bucket.putIfAbsent(normalizedUnit.unitKey, normalizedUnit)
++            bucket.putIfAbsentCompat(normalizedUnit.unitKey, normalizedUnit)
+         }
+     }
+ 
+diff --git a/shared/src/commonMain/kotlin/dev/piko/shared/library/NfoMetadataProvider.kt b/shared/src/commonMain/kotlin/dev/piko/shared/library/NfoMetadataProvider.kt
+index c0b9057..55cc7df 100644
+--- a/shared/src/commonMain/kotlin/dev/piko/shared/library/NfoMetadataProvider.kt
++++ b/shared/src/commonMain/kotlin/dev/piko/shared/library/NfoMetadataProvider.kt
+@@ -1,5 +1,7 @@
+ package dev.piko.shared.library
+ 
++import dev.piko.shared.util.putIfAbsentCompat
++
+ import dev.piko.shared.data.runSuspendCatching
+ import kotlin.time.Clock
+ 
+@@ -124,19 +126,19 @@ class NfoMetadataProvider(
+         }
+         root.firstChildText("tmdbid")?.let { idVal ->
+             val mapped = mapUniqueId("tmdb", idVal, kind)
+-            if (mapped != null) extractedKeys.putIfAbsent(mapped.first, mapped.second)
++            if (mapped != null) extractedKeys.putIfAbsentCompat(mapped.first, mapped.second)
+         }
+         root.firstChildText("bgmid")?.let { idVal ->
+             val mapped = mapUniqueId("bgm", idVal, kind)
+-            if (mapped != null) extractedKeys.putIfAbsent(mapped.first, mapped.second)
++            if (mapped != null) extractedKeys.putIfAbsentCompat(mapped.first, mapped.second)
+         }
+         root.firstChildText("imdbid")?.let { idVal ->
+             val mapped = mapUniqueId("imdb", idVal, kind)
+-            if (mapped != null) extractedKeys.putIfAbsent(mapped.first, mapped.second)
++            if (mapped != null) extractedKeys.putIfAbsentCompat(mapped.first, mapped.second)
+         }
+         root.firstChildText("num")?.let { num ->
+             val key = "av:${num.trim().uppercase()}"
+-            extractedKeys.putIfAbsent(key, "nfo")
++            extractedKeys.putIfAbsentCompat(key, "nfo")
+         }
+         root.firstChildText("id")?.let { rawId ->
+             val trimmed = rawId.trim()
+@@ -145,7 +147,7 @@ class NfoMetadataProvider(
+                     trimmed.startsWith("tt", ignoreCase = true) -> mapUniqueId("imdb", trimmed, kind)
+                     else -> ("nfo:$trimmed" to PROVIDER_ID)
+                 }
+-                if (mapped != null) extractedKeys.putIfAbsent(mapped.first, mapped.second)
++                if (mapped != null) extractedKeys.putIfAbsentCompat(mapped.first, mapped.second)
+             }
+         }
+ 
+diff --git a/shared/src/commonMain/kotlin/dev/piko/shared/preferences/StoredPikoPreferences.kt b/shared/src/commonMain/kotlin/dev/piko/shared/preferences/StoredPikoPreferences.kt
+index 325ede8..faac811 100644
+--- a/shared/src/commonMain/kotlin/dev/piko/shared/preferences/StoredPikoPreferences.kt
++++ b/shared/src/commonMain/kotlin/dev/piko/shared/preferences/StoredPikoPreferences.kt
+@@ -236,6 +236,13 @@ class StoredPikoPreferences(
+     private val nameParsing = MutableStateFlow(settings.get(KEY_NAME_PARSING, "true").toBoolean())
+     private val bundleSubtitles = MutableStateFlow(settings.get(KEY_BUNDLE_SUBTITLES, "true").toBoolean())
+     private val autoCleanNames = MutableStateFlow(settings.get(KEY_AUTO_CLEAN_NAMES, "false").toBoolean())
++    private val gzipVaultSnapshots = MutableStateFlow(settings.get(KEY_GZIP_VAULT, "false").toBoolean())
++    override val gzipVaultSnapshotsFlow: Flow<Boolean> = gzipVaultSnapshots.asStateFlow()
++    override suspend fun setGzipVaultSnapshots(enabled: Boolean) {
++        settings.set(KEY_GZIP_VAULT, enabled.toString())
++        gzipVaultSnapshots.value = enabled
++    }
++
+     private val settingsSync = MutableStateFlow(settings.get(KEY_SETTINGS_SYNC, "true").toBoolean())
+     private val syncPlayHistory = MutableStateFlow(settings.get(KEY_SYNC_PLAY_HISTORY, "true").toBoolean())
+     private val themeMode = MutableStateFlow(settings.get(KEY_THEME_MODE).ifEmpty { null })
+@@ -922,6 +929,7 @@ class StoredPikoPreferences(
+         const val KEY_HEURISTIC = "ui.heuristicFilter"
+         const val KEY_BUNDLE_SUBTITLES = "ui.bundleSubtitles"
+         const val KEY_AUTO_CLEAN_NAMES = "drive.autoCleanNames"
++        const val KEY_GZIP_VAULT = "local.mypiko.gzipVaultSnapshots"
+         const val KEY_SETTINGS_SYNC = "sync.settings"
+         const val KEY_SYNC_PLAY_HISTORY = "player.syncPlayHistory"
+         const val KEY_NAME_PARSING = "ui.nameParsing"
+diff --git a/shared/src/commonMain/kotlin/dev/piko/shared/sync/VaultOpsSync.kt b/shared/src/commonMain/kotlin/dev/piko/shared/sync/VaultOpsSync.kt
+index 59105df..7392ebf 100644
+--- a/shared/src/commonMain/kotlin/dev/piko/shared/sync/VaultOpsSync.kt
++++ b/shared/src/commonMain/kotlin/dev/piko/shared/sync/VaultOpsSync.kt
+@@ -79,9 +79,12 @@ class VaultOpsSync(
+     private val pullChunkMaxBytes: Long = DEFAULT_PULL_CHUNK_MAX_BYTES,
+     private val pullConcurrency: Int = DEFAULT_PULL_CONCURRENCY,
+     private val maxCompactionNodes: Int? = null,
+-    private val useGzipSnapshots: Boolean = true,
++    useGzipSnapshots: Boolean = true,
+     private val autoMigrateUncompressedSnapshot: Boolean = (compactionThreshold == DEFAULT_COMPACTION_THRESHOLD),
++    private val gzipPreference: Flow<Boolean>? = null,
+ ) {
++    // A cycle holds syncLock. Freeze the choice so filenames match their contents.
++    private var useGzipSnapshots: Boolean = useGzipSnapshots
+     private val syncLock = Mutex()
+     private val vaultOpsFolderByAccount = HashMap<String, String>()
+     private val folderMapLock = dev.piko.shared.util.PikoLock()
+@@ -193,6 +196,7 @@ class VaultOpsSync(
+     }
+ 
+     private suspend fun runSyncCycle(boundClient: PikPakClient, ledger: AccountVaultLedger): VaultOpsSyncOutcome {
++        gzipPreference?.let { useGzipSnapshots = it.first() }
+         val round = ++syncRoundCounter
+         val cycleMark = TimeSource.Monotonic.markNow()
+         val account = boundClient.account
+@@ -563,7 +567,12 @@ class VaultOpsSync(
+         //    canonical .json.gz so legacy .json can be safely pruned), idempotently prune obsolete
+         //    remote op-batches and verified-covered peer snapshots, then run streaming compaction.
+         val activeFolderId = folderId ?: dev.piko.shared.util.withPikoLock(folderMapLock) { vaultOpsFolderByAccount[account] }
+-        if (!hadPullGap && activeFolderId != null) {
++        // Keep both formats readable. In compatibility mode leave existing compressed
++        // checkpoints and their legacy history intact, including interrupted migrations.
++        val preserveMixedHistory = !useGzipSnapshots && remoteListing.any {
++            it.name.startsWith(SNAPSHOT_PREFIX) && it.name.endsWith(GZIP_SNAPSHOT_SUFFIX)
++        }
++        if (!hadPullGap && activeFolderId != null && !preserveMixedHistory) {
+             if (remoteListing.isNotEmpty()) {
+                 recoverUnverifiedMigratedGzipSnapshot(boundClient, remoteListing, ledger, round)
+                 pruneRedundantRemoteHistory(boundClient, activeFolderId, remoteListing, ledger, duplicateCoveredOps, round)
+diff --git a/ui-core/src/commonMain/kotlin/dev/piko/ui/PikoServices.kt b/ui-core/src/commonMain/kotlin/dev/piko/ui/PikoServices.kt
+index 64d4583..5f85fa2 100644
+--- a/ui-core/src/commonMain/kotlin/dev/piko/ui/PikoServices.kt
++++ b/ui-core/src/commonMain/kotlin/dev/piko/ui/PikoServices.kt
+@@ -230,7 +230,10 @@ class PikoServices(
+         .also { it.start() }
+     private val sourceLedgerSync = SourceLedgerSync(clientManager, driveRepository, backgroundScope, preferences.settingsSyncFlow)
+         .also { it.start() }
+-    val vaultOpsSync = dev.piko.shared.sync.VaultOpsSync(clientManager, driveRepository, backgroundScope, preferences.settingsSyncFlow)
++    val vaultOpsSync = dev.piko.shared.sync.VaultOpsSync(
++        clientManager, driveRepository, backgroundScope, preferences.settingsSyncFlow,
++        gzipPreference = preferences.gzipVaultSnapshotsFlow,
++    )
+         .also { it.start() }
+     val shareSyncCursorSync = dev.piko.shared.sync.ShareSyncCursorSync(clientManager, driveRepository, backgroundScope, preferences.settingsSyncFlow)
+         .also { it.start() }
+diff --git a/ui-drive/src/commonMain/kotlin/dev/piko/ui/screens/library/MediaLibraryRoute.kt b/ui-drive/src/commonMain/kotlin/dev/piko/ui/screens/library/MediaLibraryRoute.kt
+index 70dad72..730f882 100644
+--- a/ui-drive/src/commonMain/kotlin/dev/piko/ui/screens/library/MediaLibraryRoute.kt
++++ b/ui-drive/src/commonMain/kotlin/dev/piko/ui/screens/library/MediaLibraryRoute.kt
+@@ -905,13 +905,13 @@ internal fun buildLibraryPlaybackTarget(
+ ): Pair<FileStat, List<FileStat>> {
+     val allEntriesByFileId = LinkedHashMap<String, DomainMultiVersionEntry>()
+     if (detail != null) {
+-        detail.mainVersions.versions.forEach { allEntriesByFileId.putIfAbsent(it.fileId, it) }
++        detail.mainVersions.versions.forEach { allEntriesByFileId.getOrPut(it.fileId) { it } }
+         detail.units.forEach { unit ->
+-            unit.versions.versions.forEach { allEntriesByFileId.putIfAbsent(it.fileId, it) }
+-            unit.parts.forEach { allEntriesByFileId.putIfAbsent(it.fileId, it) }
++            unit.versions.versions.forEach { allEntriesByFileId.getOrPut(it.fileId) { it } }
++            unit.parts.forEach { allEntriesByFileId.getOrPut(it.fileId) { it } }
+         }
+-        detail.parts.forEach { allEntriesByFileId.putIfAbsent(it.fileId, it) }
+-        detail.extras.forEach { allEntriesByFileId.putIfAbsent(it.fileId, it) }
++        detail.parts.forEach { allEntriesByFileId.getOrPut(it.fileId) { it } }
++        detail.extras.forEach { allEntriesByFileId.getOrPut(it.fileId) { it } }
+     }
+ 
+     fun toFileStat(entry: DomainMultiVersionEntry): FileStat =
+diff --git a/ui-settings/src/commonMain/kotlin/dev/piko/ui/screens/settings/SyncAndAccountSettingsSection.kt b/ui-settings/src/commonMain/kotlin/dev/piko/ui/screens/settings/SyncAndAccountSettingsSection.kt
+index 9fe803f..0d10eb5 100644
+--- a/ui-settings/src/commonMain/kotlin/dev/piko/ui/screens/settings/SyncAndAccountSettingsSection.kt
++++ b/ui-settings/src/commonMain/kotlin/dev/piko/ui/screens/settings/SyncAndAccountSettingsSection.kt
+@@ -53,7 +53,7 @@ internal fun hasDataSectionMatches(searchQuery: String): Boolean {
+     val isFreeAccount by services.driveRepository.isFreeAccountFlow.collectAsStateWithLifecycle()
+     fun match(vararg terms: String): Boolean = matchesSettingsQuery(searchQuery, *terms)
+ 
+-    val matchSyncSettings = match("同步设置", "Sync settings", "sync", "設定を同期", "설정 동기화", "同步設定")
++    val matchSyncSettings = match("压缩引用库快照", "GZIP", "Vault snapshots", "压缩", "迁移", "同步设置", "Sync settings", "sync", "設定を同期", "설정 동기화", "同步設定")
+     val matchSyncHistory = match("同步播放记录", "Sync playback history", "history", "再生履歴", "재생 기록", "播放記錄")
+     val matchArchivePw = match("解压密码", "Archive password", "zip", "rar", "解凍パスワード", "압축 해제 비밀번호", "解壓縮密碼")
+     val matchEncSync = services.supportsEncryptedSync &&
+@@ -112,6 +112,7 @@ internal fun SyncAndDataSettingsSection(
+ 
+     val isSyncPlayHistoryEnabled by sessionManager.syncPlayHistoryFlow.collectAsStateWithLifecycle(initialValue = true)
+     val isSettingsSyncEnabled by sessionManager.settingsSyncFlow.collectAsStateWithLifecycle(initialValue = true)
++    val gzipSnapshots by sessionManager.gzipVaultSnapshotsFlow.collectAsStateWithLifecycle(initialValue = false)
+     val settingsSync = services.settingsSync
+     val syncStatus by settingsSync.status.collectAsStateWithLifecycle()
+     val lastSynced by settingsSync.lastSynced.collectAsStateWithLifecycle()
+@@ -260,7 +261,7 @@ internal fun SyncAndDataSettingsSection(
+ 
+     fun match(vararg terms: String): Boolean = matchesSettingsQuery(searchQuery, *terms)
+ 
+-    val matchSyncSettings = match("同步设置", "Sync settings", "sync", "設定を同期", "설정 동기화", "同步設定")
++    val matchSyncSettings = match("压缩引用库快照", "GZIP", "Vault snapshots", "压缩", "迁移", "同步设置", "Sync settings", "sync", "設定を同期", "설정 동기화", "同步設定")
+     val matchSyncHistory = match("同步播放记录", "Sync playback history", "history", "再生履歴", "재생 기록", "播放記錄")
+     val matchSyncGroup = matchSyncSettings || matchSyncHistory
+ 
+@@ -292,6 +293,19 @@ internal fun SyncAndDataSettingsSection(
+                             onEnabledChange = { scope.launch { sessionManager.setSettingsSyncEnabled(it) } },
+                             onSyncNow = { scope.launch { services.syncAllNow() } },
+                         )
++                        SettingsSwitchRow(
++                            icon = Icons.Outlined.Sync,
++                            title = tr("压缩引用库快照", "Compress vault snapshots", "参照スナップショットを圧縮", "참조 스냅샷 압축", "壓縮引用庫快照"),
++                            supporting = tr(
++                                "下次同步时自动迁移为 GZIP，旧版 Piko 无法读取。关闭后不会还原已迁移的快照。",
++                                "Migrate to GZIP on next sync. Older Piko versions cannot read it. Turning this off will not undo migration.",
++                                "次の同期で GZIP に移行します。旧版では読めず、オフにしても元には戻りません。",
++                                "다음 동기화 시 GZIP으로 이전합니다. 구버전은 읽을 수 없으며 꺼도 복구되지 않습니다.",
++                                "下次同步時自動遷移為 GZIP，舊版 Piko 無法讀取。關閉後不會還原已遷移的快照。",
++                            ),
++                            checked = gzipSnapshots,
++                            onCheckedChange = { scope.launch { sessionManager.setGzipVaultSnapshots(it) } },
++                        )
+                     }
+                     if (matchSyncHistory) {
+                         SettingsSwitchRow(
