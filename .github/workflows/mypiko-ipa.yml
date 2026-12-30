@@ -311,7 +311,7 @@ jobs:
           test "$(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/ipa-Info.plist")" = "$VERSION"
           test "$(plutil -extract CFBundleIdentifier raw "$RUNNER_TEMP/ipa-Info.plist")" = "$PIKO_BUNDLE_ID"
           test "$(plutil -extract CFBundleDisplayName raw "$RUNNER_TEMP/ipa-Info.plist")" = "MyPiko"
-          lipo -verify_arch arm64 "$APP/Piko"
+          lipo -archs "$APP/Piko" | grep -w arm64
           unzip -tq "$OUT"
           shasum -a 256 "$OUT"
           ls -lh dist
