@@ -176,13 +176,13 @@ jobs:
           retention-days: 1
 
   ipa:
-    # Use the Intel Xcode 26 runner only for explicitly requested fallback archives.
+    # Use a Sequoia Xcode 26 runner only for explicitly requested fallback archives.
     needs: [link]
     if: ${{ !cancelled() && (needs.link.result == 'success' || (needs.link.result == 'skipped' && startsWith(github.event.head_commit.message, '[reuse-pikokit]'))) }}
     permissions:
       contents: read
       actions: read
-    runs-on: ${{ contains(github.event.head_commit.message, '[xcode26]') && 'macos-15-intel' || 'xcode-27' }}
+    runs-on: ${{ contains(github.event.head_commit.message, '[xcode26]') && 'macos-15' || 'xcode-27' }}
     timeout-minutes: 30
     env:
       PIKO_SKIP_KOTLIN_BUILD: 'YES'
